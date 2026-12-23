@@ -1,0 +1,25 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'app.ftl.apkkeeper'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'app.ftl.apkkeeper'
+        minSdk 30
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    signingConfigs {
+        debug {
+            storeFile file('debug.p12')
+            storeType 'pkcs12'
+            storePassword 'android'
+            keyAlias 'k'
+            keyPassword 'android'
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
