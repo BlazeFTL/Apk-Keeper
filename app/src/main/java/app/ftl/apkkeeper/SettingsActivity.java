@@ -3,6 +3,7 @@ package app.ftl.apkkeeper;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -12,22 +13,40 @@ import android.text.format.DateUtils;
 import android.view.*;
 import android.widget.*;
 import java.io.File;
+import java.util.function.IntConsumer;
+import java.util.function.IntFunction;
 
+/* The hub shows one tile per page; a tile opens this activity again with its page number. */
 public class SettingsActivity extends Activity {
-    int theme;
-    LinearLayout page;
+    static final int LOOK = 0, BAR = 1, PROGRESS = 2, FOLDER = 3, UPDATE = 4, ABOUT = 5;
+    static final String[] TITLES = {"Look & feel", "Bottom bar", "Progress bar", "Backup folder", "Updates", "About"};
+    static final String[] SUBS = {"Theme accents", "Docked or floating, width", "Style, color, size and speed",
+        "Where APKs are saved", "Check the repo for new versions", "What this app does"};
+    static final int[] ICONS = {R.drawable.ic_auto, R.drawable.ic_layers, R.drawable.ic_refresh,
+        R.drawable.ic_folder, R.drawable.ic_download, R.drawable.ic_apk};
+    static final int[] TINT = {0xFFE2CDF4, 0xFFCFDDF6, 0xFFC7E9F2, 0xFFF5DDCB, 0xFFCFEFD9, 0xFFF4CCDD};
+    static final int[] DEEP = {0xFF4A148C, 0xFF0D3C8C, 0xFF07506E, 0xFF7A3408, 0xFF0F5C26, 0xFF880E4F};
+    static final int[] LOBES = {8, 4, 3, 9, 6, 5};
+
+    int which = -1;
+    LinearLayout page, card;
 
     @Override public void onCreate(Bundle b) {
-        theme = Ui.load(this);
-        setTheme(Ui.STYLES[theme]);
+        setTheme(Ui.STYLES[Ui.load(this)]);
         super.onCreate(b);
+        which = getIntent().getIntExtra("page", -1);
         ScrollView scroll = new ScrollView(this);
         scroll.setId(1);
-        scroll.setBackgroundColor(Ui.WHITE);
+        scroll.setBackgroundColor(Ui.BG);
         page = column();
-        page.setPadding(dp(12), dp(8), dp(12), dp(24));
+        page.setPadding(0, 0, 0, dp(32));
         scroll.addView(page);
         setContentView(scroll);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        Ui.load(this);
         build();
     }
 
@@ -41,105 +60,195 @@ public class SettingsActivity extends Activity {
 
     TextView text(String s, float size, int color) { return Ui.text(this, s, size, color, false); }
 
-    void gap(LinearLayout l, View v, int top) {
+    void add(LinearLayout l, View v, int side, int top) {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-        p.topMargin = dp(top);
+        p.setMargins(dp(side), dp(top), dp(side), 0);
         l.addView(v, p);
     }
 
-    LinearLayout section(int icon, String title) {
-        LinearLayout card = column();
-        card.setPadding(dp(14), dp(12), dp(14), dp(14));
-        card.setBackground(Ui.shape(this, Ui.WHITE, 20, Ui.LINE));
-        TextView t = Ui.text(this, title, 16, Ui.INK, true);
-        Ui.drawable(t, icon, Ui.PRI, 20);
-        card.addView(t);
-        gap(page, card, 10);
-        return card;
+    ImageView bubble(int i, int size) {
+        ImageView v = Ui.image(this, ICONS[i], DEEP[i]);
+        v.setBackground(new Ui.Blob(Ui.alpha(DEEP[i], 0x26), LOBES[i]));
+        int pad = dp(size / 4);
+        v.setPadding(pad, pad, pad, pad);
+        return v;
+    }
+
+    View tile(int i) {
+        FrameLayout t = new FrameLayout(this);
+        t.setBackground(Ui.shape(this, TINT[i], 30, 0));
+        t.setForeground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(Ui.alpha(DEEP[i], 0x30)), null, Ui.shape(this, Ui.WHITE, 30, 0)));
+        t.setClipToOutline(true);
+        View deco = new View(this);
+        deco.setBackground(new Ui.Blob(Ui.alpha(DEEP[i], 0x17), LOBES[i]));
+        FrameLayout.LayoutParams dl = new FrameLayout.LayoutParams(dp(120), dp(120), Gravity.BOTTOM | Gravity.END);
+        dl.setMargins(0, 0, -dp(30), -dp(36));
+        t.addView(deco, dl);
+        LinearLayout c = column();
+        c.setPadding(dp(18), dp(18), dp(14), dp(18));
+        c.addView(bubble(i, 48), dp(48), dp(48));
+        add(c, Ui.text(this, TITLES[i], 19, DEEP[i], true), 0, 18);
+        add(c, text(SUBS[i], 13, DEEP[i]), 0, 2);
+        t.addView(c);
+        t.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class).putExtra("page", i)));
+        return t;
+    }
+
+    void pair(int a, int b) {
+        LinearLayout row = new LinearLayout(this);
+        for (int i : new int[]{a, b}) {
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1);
+            p.setMargins(dp(4), 0, dp(4), 0);
+            row.addView(tile(i), p);
+        }
+        add(page, row, 8, 8);
+    }
+
+    /* Grouped list card with a section label. */
+    void group(String label) {
+        TextView t = Ui.text(this, label, 14.5f, DEEP[which], true);
+        add(page, t, 28, 20);
+        card = column();
+        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+        card.setBackground(Ui.shape(this, Ui.CARD, 26, 0));
+        add(page, card, 12, 8);
+    }
+
+    void segments(String[] labels, String key, int def) {
+        add(card, Ui.segments(this, labels, Updater.prefs(this).getInt(key, def), i -> {
+            Updater.prefs(this).edit().putInt(key, i).apply();
+            if (key.equals("upd")) {
+                Updater.schedule(this);
+                if (i > 0 && Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+            }
+            build();
+        }), 0, 0);
+    }
+
+    void slider(String key, int min, int max, int def, IntFunction<String> label, Runnable done) {
+        int now = Updater.prefs(this).getInt(key, def);
+        TextView t = Ui.text(this, label.apply(now), 15, Ui.INK, true);
+        add(card, t, 0, 0);
+        SeekBar s = new SeekBar(this);
+        s.setMin(min);
+        s.setMax(max);
+        s.setProgress(now);
+        s.setMinHeight(dp(8));
+        s.setMaxHeight(dp(8));
+        s.setPadding(dp(14), dp(14), dp(14), dp(14));
+        s.setProgressTintList(ColorStateList.valueOf(Ui.PRI));
+        s.setThumbTintList(ColorStateList.valueOf(Ui.PRI));
+        s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar bar, int v, boolean user) {
+                t.setText(label.apply(v));
+                Updater.prefs(SettingsActivity.this).edit().putInt(key, v).apply();
+            }
+            public void onStartTrackingTouch(SeekBar bar) {}
+            public void onStopTrackingTouch(SeekBar bar) { done.run(); }
+        });
+        add(card, s, 0, 0);
+    }
+
+    void header() {
+        int color = which < 0 ? 0xFFE6DCF8 : TINT[which];
+        getWindow().setStatusBarColor(color);
+        LinearLayout h = column();
+        h.setPadding(dp(16), dp(10), dp(16), dp(20));
+        h.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{color, Ui.BG}));
+        h.addView(Ui.iconButton(this, R.drawable.ic_back, v -> finish()), dp(46), dp(46));
+        if (which >= 0) {
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(72), dp(72));
+            p.topMargin = dp(16);
+            h.addView(bubble(which, 72), p);
+        }
+        add(h, text(which < 0 ? "Settings" : TITLES[which], 32, Ui.INK), 6, 14);
+        if (which >= 0) add(h, text(SUBS[which], 15, Ui.SUB), 6, 4);
+        add(page, h, 0, 0);
     }
 
     void build() {
         page.removeAllViews();
-        LinearLayout bar = new LinearLayout(this);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.addView(Ui.iconButton(this, R.drawable.ic_back, v -> finish()), dp(42), dp(42));
-        TextView title = Ui.text(this, "Settings", 21, Ui.INK, true);
-        title.setPadding(dp(8), 0, 0, 0);
-        bar.addView(title);
-        page.addView(bar);
-
-        LinearLayout look = section(R.drawable.ic_auto, "Theme");
-        swatches(look, "Mixed accents", 0, Ui.MIXED);
-        swatches(look, "Solid colors", Ui.MIXED, Ui.NAMES.length);
-
-        LinearLayout folder = section(R.drawable.ic_folder, "Backup folder");
-        File dir = new File(Updater.prefs(this).getString("dir", Environment.getExternalStorageDirectory() + "/ApkKeeper"));
-        gap(folder, text(dir.getPath(), 13, Ui.SUB), 8);
-        gap(folder, Ui.button(this, R.drawable.ic_folder, "Change folder", 1, v -> Ui.pickFolder(this, dir, this::build)), 8);
-
-        LinearLayout upd = section(R.drawable.ic_download, "Update check");
-        gap(upd, Ui.segments(this, new String[]{"Off", "Daily", "Weekly"}, Updater.freq(this), i -> {
-            Updater.prefs(this).edit().putInt("upd", i).apply();
-            Updater.schedule(this);
-            if (i > 0 && Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
-                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
-            build();
-        }), 8);
-        long last = Updater.prefs(this).getLong("last", 0);
-        gap(upd, text(last == 0 ? "Not checked yet" : "Last checked " + DateUtils.getRelativeTimeSpanString(last), 12, Ui.SUB), 8);
-        gap(upd, Ui.button(this, R.drawable.ic_refresh, "Check now", 0, v -> Updater.check(this, true, this::build)), 8);
-
-        LinearLayout does = section(R.drawable.ic_apk, "What this app does");
-        feature(does, R.drawable.ic_search, "Finds every APK, APKS, APKM and XAPK file on your phone and SD card.");
-        feature(does, R.drawable.ic_up, "Marks the newest and older versions of each app, and compares them with the installed one.");
-        feature(does, R.drawable.ic_trash, "Deletes old versions and identical copies after you confirm.");
-        feature(does, R.drawable.ic_move, "Moves APKs into your backup folder and its app folders.");
-        feature(does, R.drawable.ic_shield, "Lists installed apps with no current backup, and backs them up.");
-
-        LinearLayout about = section(R.drawable.ic_phone, "About");
-        LinearLayout head = new LinearLayout(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView logo = new ImageView(this);
-        logo.setImageResource(R.mipmap.ic);
-        head.addView(logo, dp(52), dp(52));
-        LinearLayout names = column();
-        names.setPadding(dp(12), 0, 0, 0);
-        names.addView(Ui.text(this, "APK Keeper", 17, Ui.INK, true));
-        names.addView(text("Version " + Updater.version(this) + ", by BlazeFTL", 12.5f, Ui.SUB));
-        head.addView(names);
-        gap(about, head, 10);
-        gap(about, Ui.button(this, R.drawable.ic_link, "Source code on GitHub", 2,
-            v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Updater.REPO)))), 12);
+        header();
+        if (which < 0) {
+            add(page, tile(LOOK), 12, 0);
+            pair(BAR, PROGRESS);
+            add(page, tile(FOLDER), 12, 8);
+            pair(UPDATE, ABOUT);
+        } else if (which == LOOK) {
+            group("Mixed accents");
+            swatches(0, Ui.MIXED);
+            group("Solid colors");
+            swatches(Ui.MIXED, Ui.NAMES.length);
+        } else if (which == BAR) {
+            group("Position");
+            segments(new String[]{"Docked", "Floating"}, "bar", 0);
+            if (Updater.prefs(this).getInt("bar", 0) == 1) {
+                group("Width");
+                slider("barw", 50, 96, 80, v -> "Bar width: " + v + "%", () -> {});
+            }
+        } else if (which == PROGRESS) {
+            group("Preview");
+            add(card, new Progress(this), -12, 0);
+            group("Style");
+            segments(Progress.STYLES, "pstyle", 0);
+            group("Color");
+            segments(Progress.COLORS, "pcolor", 0);
+            group("Speed");
+            segments(Progress.SPEEDS, "pspeed", 1);
+            group("Size");
+            slider("pthick", 2, 14, 6, v -> "Thickness: " + v + " dp", this::build);
+        } else if (which == FOLDER) {
+            File dir = new File(Updater.prefs(this).getString("dir", Environment.getExternalStorageDirectory() + "/ApkKeeper"));
+            group("Current folder");
+            add(card, text(dir.getPath(), 15, Ui.INK), 0, 0);
+            add(card, Ui.button(this, R.drawable.ic_folder, "Change folder", 0, v -> Ui.pickFolder(this, dir, this::build)), 0, 14);
+        } else if (which == UPDATE) {
+            group("Check automatically");
+            segments(new String[]{"Off", "Daily", "Weekly"}, "upd", 2);
+            long last = Updater.prefs(this).getLong("last", 0);
+            add(card, text(last == 0 ? "Not checked yet" : "Last checked " + DateUtils.getRelativeTimeSpanString(last), 14, Ui.SUB), 0, 12);
+            add(card, Ui.button(this, R.drawable.ic_refresh, "Check now", 0, v -> Updater.check(this, true, this::build)), 0, 12);
+        } else {
+            group("APK Keeper " + Updater.version(this) + ", by BlazeFTL");
+            add(card, Ui.button(this, R.drawable.ic_link, "Source code on GitHub", 1,
+                v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Updater.REPO)))), 0, 0);
+            group("What this app does");
+            feature(R.drawable.ic_search, "Finds every APK, APKS, APKM and XAPK file on your phone and SD card.");
+            feature(R.drawable.ic_up, "Marks newest and older versions, and compares them with the installed one.");
+            feature(R.drawable.ic_trash, "Deletes old versions and identical copies after you confirm.");
+            feature(R.drawable.ic_move, "Moves APKs into your backup folder and its app folders.");
+            feature(R.drawable.ic_shield, "Lists installed apps with no current backup, and backs them up.");
+        }
     }
 
-    void feature(LinearLayout card, int icon, String s) {
-        TextView t = text(s, 13, Ui.INK);
-        Ui.drawable(t, icon, Ui.PRI, 18);
-        gap(card, t, 10);
+    void feature(int icon, String s) {
+        TextView t = text(s, 14.5f, Ui.INK);
+        Ui.drawable(t, icon, DEEP[which], 22);
+        add(card, t, 0, card.getChildCount() == 0 ? 0 : 14);
     }
 
-    void swatches(LinearLayout card, String label, int from, int to) {
-        gap(card, text(label, 12, Ui.SUB), 10);
+    void swatches(int from, int to) {
         Flow flow = new Flow(this);
+        int theme = Ui.load(this);
         for (int i = from; i < to; i++) {
             final int k = i;
             LinearLayout item = column();
             item.setGravity(Gravity.CENTER_HORIZONTAL);
+            item.setPadding(0, dp(4), 0, dp(4));
             ImageView dot = Ui.image(this, R.drawable.ic_check, i == theme ? Ui.WHITE : 0);
-            GradientDrawable g = Ui.gradient(this, Ui.C1[i], Ui.C2[i], 22);
-            dot.setBackground(g);
-            dot.setPadding(dp(11), dp(11), dp(11), dp(11));
-            item.addView(dot, dp(44), dp(44));
-            TextView n = text(Ui.NAMES[i], 10.5f, i == theme ? Ui.INK : Ui.SUB);
+            dot.setBackground(Ui.gradient(this, Ui.C1[i], Ui.C2[i], 28));
+            dot.setPadding(dp(14), dp(14), dp(14), dp(14));
+            item.addView(dot, dp(56), dp(56));
+            TextView n = Ui.text(this, Ui.NAMES[i], 12, i == theme ? Ui.PRI : Ui.INK, i == theme);
             n.setGravity(Gravity.CENTER);
-            n.setSingleLine();
-            item.addView(n, dp(60), -2);
+            item.addView(n, dp(74), -2);
             item.setOnClickListener(v -> {
                 Updater.prefs(this).edit().putInt("theme", k).apply();
                 recreate();
             });
             flow.addView(item);
         }
-        gap(card, flow, 6);
+        add(card, flow, 0, 0);
     }
 }

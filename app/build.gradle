@@ -18,6 +18,17 @@ android {
             keyPassword 'android'
         }
     }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.debug
+            def shrink = project.findProperty('shrink') == 'true'
+            minifyEnabled shrink
+            shrinkResources shrink
+            crunchPngs shrink
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
+    lint { checkReleaseBuilds false }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

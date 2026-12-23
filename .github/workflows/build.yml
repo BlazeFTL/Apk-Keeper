@@ -1,5 +1,20 @@
 name: Build APK
-on: [push, workflow_dispatch]
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Make a release
+        type: boolean
+        default: false
+      bump:
+        description: Bump version
+        type: boolean
+        default: false
+      shrink:
+        description: Reduce APK size (R8, resource and image optimization)
+        type: boolean
+        default: true
 permissions:
   contents: write
 jobs:
@@ -7,22 +22,57 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: 17}
       - uses: gradle/actions/setup-gradle@v4
         with: {gradle-version: '8.9'}
-      - run: gradle assembleDebug
-      - uses: actions/upload-artifact@v4
-        with: {name: ApkKeeper, path: app/build/outputs/apk/debug/*.apk}
-      - name: Publish release
-        if: github.ref == 'refs/heads/main'
+      - name: Version
+        run: |
+          V=$(grep -oP "versionName '\K[^']+" app/build.gradle)
+          if [ "${{ inputs.bump }}" = "true" ]; then
+            IFS=. read -r a b c <<< "$V"
+            n=$((10#$a * 100 + 10#${b:-0} * 10 + 10#${c:-0} + 1))
+            V="$((n / 100)).$((n / 10 % 10)).$((n % 10))"
+            code=$(grep -oP "versionCode \K\d+" app/build.gradle)
+            sed -i "s/versionName '[^']*'/versionName '$V'/; s/versionCode $code/versionCode $((code + 1))/" app/build.gradle
+          fi
+          echo "V=$V" >> "$GITHUB_ENV"
+      - run: gradle assembleRelease -Pshrink=${{ inputs.shrink == true }}
+      - run: cp app/build/outputs/apk/release/app-release.apk "ApkKeeper-v$V.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ApkKeeper-v${{ env.V }}.apk
+          archive: false
+      - name: Commit version
+        if: inputs.bump
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git commit -m "Bump version to $V" app/build.gradle
+          git pull --rebase
+          git push
+      - name: Release
+        if: inputs.release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          V=$(grep -oP "versionName '\K[^']+" app/build.gradle)
-          cp app/build/outputs/apk/debug/app-debug.apk "ApkKeeper-$V.apk"
+          LAST=$(git describe --tags --abbrev=0 --exclude "v$V" 2>/dev/null || true)
+          RANGE=${LAST:+$LAST..}HEAD
+          {
+            echo "## Changes"
+            git log $RANGE --no-merges --invert-grep --grep='^Bump version' -n 50 --pretty='- %s (%h)'
+            if [ -n "$LAST" ]; then
+              echo
+              echo "## Changed files"
+              git diff --name-only $RANGE | sed 's/^/- /' | head -50
+              echo
+              echo "**Full changelog**: ${{ github.server_url }}/${{ github.repository }}/compare/$LAST...v$V"
+            fi
+          } > notes.md
           if gh release view "v$V" >/dev/null 2>&1; then
-            gh release upload "v$V" "ApkKeeper-$V.apk" --clobber
+            gh release upload "v$V" "ApkKeeper-v$V.apk" --clobber
+            gh release edit "v$V" --notes-file notes.md
           else
-            gh release create "v$V" "ApkKeeper-$V.apk" --title "v$V" --generate-notes --target "$GITHUB_SHA"
+            gh release create "v$V" "ApkKeeper-v$V.apk" --title "v$V" --notes-file notes.md --target "$(git rev-parse HEAD)"
           fi

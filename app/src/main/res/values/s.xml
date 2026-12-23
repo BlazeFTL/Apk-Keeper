@@ -2,9 +2,9 @@
 <style name="T0" parent="android:Theme.Material.Light.NoActionBar">
 <item name="android:colorAccent">#6750A4</item>
 <item name="android:colorControlActivated">#6750A4</item>
-<item name="android:windowBackground">@android:color/white</item>
-<item name="android:statusBarColor">@android:color/white</item>
-<item name="android:navigationBarColor">@android:color/white</item>
+<item name="android:windowBackground">#FDF8FF</item>
+<item name="android:statusBarColor">#FDF8FF</item>
+<item name="android:navigationBarColor">#FDF8FF</item>
 <item name="android:windowLightStatusBar">true</item>
 <item name="android:windowLightNavigationBar">true</item>
 <item name="android:alertDialogTheme">@style/D0</item>
@@ -16,9 +16,9 @@
 <style name="T1" parent="android:Theme.Material.Light.NoActionBar">
 <item name="android:colorAccent">#7B1FA2</item>
 <item name="android:colorControlActivated">#7B1FA2</item>
-<item name="android:windowBackground">@android:color/white</item>
-<item name="android:statusBarColor">@android:color/white</item>
-<item name="android:navigationBarColor">@android:color/white</item>
+<item name="android:windowBackground">#FDF8FF</item>
+<item name="android:statusBarColor">#FDF8FF</item>
+<item name="android:navigationBarColor">#FDF8FF</item>
 <item name="android:windowLightStatusBar">true</item>
 <item name="android:windowLightNavigationBar">true</item>
 <item name="android:alertDialogTheme">@style/D1</item>
@@ -30,9 +30,9 @@
 <style name="T2" parent="android:Theme.Material.Light.NoActionBar">
 <item name="android:colorAccent">#C2185B</item>
 <item name="android:colorControlActivated">#C2185B</item>
-<item name="android:windowBackground">@android:color/white</item>
-<item name="android:statusBarColor">@android:color/white</item>
-<item name="android:navigationBarColor">@android:color/white</item>
+<item name="android:windowBackground">#FDF8FF</item>
+<item name="android:statusBarColor">#FDF8FF</item>
+<item name="android:navigationBarColor">#FDF8FF</item>
 <item name="android:windowLightStatusBar">true</item>
 <item name="android:windowLightNavigationBar">true</item>
 <item name="android:alertDialogTheme">@style/D2</item>
@@ -44,9 +44,9 @@
 <style name="T3" parent="android:Theme.Material.Light.NoActionBar">
 <item name="android:colorAccent">#1565C0</item>
 <item name="android:colorControlActivated">#1565C0</item>
-<item name="android:windowBackground">@android:color/white</item>
-<item name="android:statusBarColor">@android:color/white</item>
-<item name="android:navigationBarColor">@android:color/white</item>
+<item name="android:windowBackground">#FDF8FF</item>
+<item name="android:statusBarColor">#FDF8FF</item>
+<item name="android:navigationBarColor">#FDF8FF</item>
 <item name="android:windowLightStatusBar">true</item>
 <item name="android:windowLightNavigationBar">true</item>
 <item name="android:alertDialogTheme">@style/D3</item>
@@ -58,9 +58,9 @@
 <style name="T4" parent="android:Theme.Material.Light.NoActionBar">
 <item name="android:colorAccent">#4F46E5</item>
 <item name="android:colorControlActivated">#4F46E5</item>
-<item name="android:windowBackground">@android:color/white</item>
-<item name="android:statusBarColor">@android:color/white</item>
-<item name="android:navigationBarColor">@android:color/white</item>
+<item name="android:windowBackground">#FDF8FF</item>
+<item name="android:statusBarColor">#FDF8FF</item>
+<item name="android:navigationBarColor">#FDF8FF</item>
 <item name="android:windowLightStatusBar">true</item>
 <item name="android:windowLightNavigationBar">true</item>
 <item name="android:alertDialogTheme">@style/D4</item>
@@ -72,9 +72,9 @@
 <style name="T5" parent="android:Theme.Material.Light.NoActionBar">
 <item name="android:colorAccent">#2E7D32</item>
 <item name="android:colorControlActivated">#2E7D32</item>
-<item name="android:windowBackground">@android:color/white</item>
-<item name="android:statusBarColor">@android:color/white</item>
-<item name="android:navigationBarColor">@android:color/white</item>
+<item name="android:windowBackground">#FDF8FF</item>
+<item name="android:statusBarColor">#FDF8FF</item>
+<item name="android:navigationBarColor">#FDF8FF</item>
 <item name="android:windowLightStatusBar">true</item>
 <item name="android:windowLightNavigationBar">true</item>
 <item name="android:alertDialogTheme">@style/D5</item>
@@ -86,9 +86,9 @@
 <style name="T6" parent="android:Theme.Material.Light.NoActionBar">
 <item name="android:colorAccent">#6750A4</item>
 <item name="android:colorControlActivated">#6750A4</item>
-<item name="android:windowBackground">@android:color/white</item>
-<item name="android:statusBarColor">@android:color/white</item>
-<item name="android:navigationBarColor">@android:color/white</item>
+<item name="android:windowBackground">#FDF8FF</item>
+<item name="android:statusBarColor">#FDF8FF</item>
+<item name="android:navigationBarColor">#FDF8FF</item>
 <item name="android:windowLightStatusBar">true</item>
 <item name="android:windowLightNavigationBar">true</item>
 <item name="android:alertDialogTheme">@style/D6</item>
@@ -100,9 +100,9 @@
 <style name="T7" parent="android:Theme.Material.Light.NoActionBar">
 <item name="android:colorAccent">#4F46E5</item>
 <item name="android:colorControlActivated">#4F46E5</item>
-<item name="android:windowBackground">@android:color/white</item>
-<item name="android:statusBarColor">@android:color/white</item>
-<item name="android:navigationBarColor">@android:color/white</item>
+<item name="android:windowBackground">#FDF8FF</item>
+<item name="android:statusBarColor">#FDF8FF</item>
+<item name="android:navigationBarColor">#FDF8FF</item>
 <item name="android:windowLightStatusBar">true</item>
 <item name="android:windowLightNavigationBar">true</item>
 <item name="android:alertDialogTheme">@style/D7</item>
@@ -114,9 +114,9 @@
 <style name="T8" parent="android:Theme.Material.Light.NoActionBar">
 <item name="android:colorAccent">#1565C0</item>
 <item name="android:colorControlActivated">#1565C0</item>
-<item name="android:windowBackground">@android:color/white</item>
-<item name="android:statusBarColor">@android:color/white</item>
-<item name="android:navigationBarColor">@android:color/white</item>
+<item name="android:windowBackground">#FDF8FF</item>
+<item name="android:statusBarColor">#FDF8FF</item>
+<item name="android:navigationBarColor">#FDF8FF</item>
 <item name="android:windowLightStatusBar">true</item>
 <item name="android:windowLightNavigationBar">true</item>
 <item name="android:alertDialogTheme">@style/D8</item>
@@ -128,9 +128,9 @@
 <style name="T9" parent="android:Theme.Material.Light.NoActionBar">
 <item name="android:colorAccent">#00796B</item>
 <item name="android:colorControlActivated">#00796B</item>
-<item name="android:windowBackground">@android:color/white</item>
-<item name="android:statusBarColor">@android:color/white</item>
-<item name="android:navigationBarColor">@android:color/white</item>
+<item name="android:windowBackground">#FDF8FF</item>
+<item name="android:statusBarColor">#FDF8FF</item>
+<item name="android:navigationBarColor">#FDF8FF</item>
 <item name="android:windowLightStatusBar">true</item>
 <item name="android:windowLightNavigationBar">true</item>
 <item name="android:alertDialogTheme">@style/D9</item>
@@ -142,9 +142,9 @@
 <style name="T10" parent="android:Theme.Material.Light.NoActionBar">
 <item name="android:colorAccent">#2E7D32</item>
 <item name="android:colorControlActivated">#2E7D32</item>
-<item name="android:windowBackground">@android:color/white</item>
-<item name="android:statusBarColor">@android:color/white</item>
-<item name="android:navigationBarColor">@android:color/white</item>
+<item name="android:windowBackground">#FDF8FF</item>
+<item name="android:statusBarColor">#FDF8FF</item>
+<item name="android:navigationBarColor">#FDF8FF</item>
 <item name="android:windowLightStatusBar">true</item>
 <item name="android:windowLightNavigationBar">true</item>
 <item name="android:alertDialogTheme">@style/D10</item>
@@ -156,9 +156,9 @@
 <style name="T11" parent="android:Theme.Material.Light.NoActionBar">
 <item name="android:colorAccent">#B3261E</item>
 <item name="android:colorControlActivated">#B3261E</item>
-<item name="android:windowBackground">@android:color/white</item>
-<item name="android:statusBarColor">@android:color/white</item>
-<item name="android:navigationBarColor">@android:color/white</item>
+<item name="android:windowBackground">#FDF8FF</item>
+<item name="android:statusBarColor">#FDF8FF</item>
+<item name="android:navigationBarColor">#FDF8FF</item>
 <item name="android:windowLightStatusBar">true</item>
 <item name="android:windowLightNavigationBar">true</item>
 <item name="android:alertDialogTheme">@style/D11</item>
@@ -170,9 +170,9 @@
 <style name="T12" parent="android:Theme.Material.Light.NoActionBar">
 <item name="android:colorAccent">#B85C43</item>
 <item name="android:colorControlActivated">#B85C43</item>
-<item name="android:windowBackground">@android:color/white</item>
-<item name="android:statusBarColor">@android:color/white</item>
-<item name="android:navigationBarColor">@android:color/white</item>
+<item name="android:windowBackground">#FDF8FF</item>
+<item name="android:statusBarColor">#FDF8FF</item>
+<item name="android:navigationBarColor">#FDF8FF</item>
 <item name="android:windowLightStatusBar">true</item>
 <item name="android:windowLightNavigationBar">true</item>
 <item name="android:alertDialogTheme">@style/D12</item>
@@ -184,9 +184,9 @@
 <style name="T13" parent="android:Theme.Material.Light.NoActionBar">
 <item name="android:colorAccent">#B0265E</item>
 <item name="android:colorControlActivated">#B0265E</item>
-<item name="android:windowBackground">@android:color/white</item>
-<item name="android:statusBarColor">@android:color/white</item>
-<item name="android:navigationBarColor">@android:color/white</item>
+<item name="android:windowBackground">#FDF8FF</item>
+<item name="android:statusBarColor">#FDF8FF</item>
+<item name="android:navigationBarColor">#FDF8FF</item>
 <item name="android:windowLightStatusBar">true</item>
 <item name="android:windowLightNavigationBar">true</item>
 <item name="android:alertDialogTheme">@style/D13</item>
@@ -198,9 +198,9 @@
 <style name="T14" parent="android:Theme.Material.Light.NoActionBar">
 <item name="android:colorAccent">#455A64</item>
 <item name="android:colorControlActivated">#455A64</item>
-<item name="android:windowBackground">@android:color/white</item>
-<item name="android:statusBarColor">@android:color/white</item>
-<item name="android:navigationBarColor">@android:color/white</item>
+<item name="android:windowBackground">#FDF8FF</item>
+<item name="android:statusBarColor">#FDF8FF</item>
+<item name="android:navigationBarColor">#FDF8FF</item>
 <item name="android:windowLightStatusBar">true</item>
 <item name="android:windowLightNavigationBar">true</item>
 <item name="android:alertDialogTheme">@style/D14</item>

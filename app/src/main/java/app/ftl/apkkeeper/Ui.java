@@ -4,7 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.res.ColorStateList;
-import android.graphics.Typeface;
+import android.graphics.*;
 import android.graphics.drawable.*;
 import android.os.storage.StorageManager;
 import android.os.storage.StorageVolume;
@@ -15,7 +15,8 @@ import java.util.*;
 import java.util.function.IntConsumer;
 
 class Ui {
-    static final int WHITE = 0xFFFFFFFF, INK = 0xFF1D1B20, SUB = 0xFF625E6A, LINE = 0xFFE7E3EC;
+    static final int WHITE = 0xFFFFFFFF, INK = 0xFF15131A, SUB = 0xFF46424F, LINE = 0xFFBDB6C9;
+    static final int BG = 0xFFFDF8FF, CARD = 0xFFEFEAF5, CARD2 = 0xFFE3DDEC;
     static final int RED = 0xFFB3261E, GREEN = 0xFF146C2E, BLUE = 0xFF0B57D0, PINK = 0xFF8C3A5B, GREY = 0xFF5F5B66;
     static final String[] NAMES = {"Plum Peach", "Berry", "Sunset", "Ocean", "Aurora", "Forest", "Violet", "Indigo", "Blue", "Teal", "Green", "Red", "Peach", "Rose", "Graphite"};
     static final int[] C1 = {0xFF6750A4, 0xFF7B1FA2, 0xFFC2185B, 0xFF1565C0, 0xFF4F46E5, 0xFF2E7D32, 0xFF6750A4, 0xFF4F46E5, 0xFF1565C0, 0xFF00796B, 0xFF2E7D32, 0xFFB3261E, 0xFFB85C43, 0xFFB0265E, 0xFF455A64};
@@ -79,28 +80,28 @@ class Ui {
 
     static ImageView iconButton(Context c, int res, View.OnClickListener l) {
         ImageView v = image(c, res, INK);
-        int p = dp(c, 10);
+        int p = dp(c, 11);
         v.setPadding(p, p, p, p);
-        v.setBackground(ripple(shape(c, WHITE, 22, 0)));
+        v.setBackground(ripple(shape(c, CARD, 24, 0)));
         v.setOnClickListener(l);
         return v;
     }
 
-    /* kind: 0 filled, 1 tonal, 2 outlined, 3 danger */
+    /* kind: 0 filled, 1 tonal, 2 neutral, 3 danger */
     static TextView button(Context c, int icon, String label, int kind, View.OnClickListener l) {
-        int fg = kind == 0 ? WHITE : kind == 1 ? PRI : kind == 3 ? RED : INK;
-        TextView t = text(c, label, 13, fg, true);
+        int fg = kind == 0 ? WHITE : kind == 1 ? PRI : kind == 3 ? 0xFF8C1D18 : INK;
+        TextView t = text(c, label, 14, fg, true);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(c, 14), dp(c, 8), dp(c, 14), dp(c, 8));
-        t.setMinHeight(dp(c, 38));
-        Drawable d = kind == 0 ? gradient(c, PRI, SEC, 20)
-            : shape(c, kind == 1 ? alpha(PRI, 0x14) : kind == 3 ? alpha(RED, 0x12) : WHITE, 20, kind == 2 ? LINE : 0);
+        t.setPadding(dp(c, 16), dp(c, 9), dp(c, 16), dp(c, 9));
+        t.setMinHeight(dp(c, 46));
+        Drawable d = kind == 0 ? gradient(c, PRI, SEC, 26)
+            : shape(c, kind == 1 ? alpha(PRI, 0x2B) : kind == 3 ? 0xFFFFD9D5 : CARD2, 26, 0);
         t.setBackground(ripple(d));
         if (icon != 0) {
             android.text.SpannableString s = new android.text.SpannableString("    " + label);
             Drawable i = c.getDrawable(icon).mutate();
             i.setTint(fg);
-            i.setBounds(0, 0, dp(c, 17), dp(c, 17));
+            i.setBounds(0, 0, dp(c, 19), dp(c, 19));
             s.setSpan(new android.text.style.ImageSpan(i, android.text.style.ImageSpan.ALIGN_CENTER), 0, 1, 0);
             t.setText(s);
         }
@@ -109,25 +110,49 @@ class Ui {
     }
 
     static TextView badge(Context c, int icon, String label, int color) {
-        TextView t = text(c, label, 11.5f, color, true);
+        TextView t = text(c, label, 12.5f, color, true);
         t.setGravity(Gravity.CENTER_VERTICAL);
         t.setPadding(dp(c, 8), dp(c, 3), dp(c, 9), dp(c, 3));
-        t.setBackground(shape(c, alpha(color, 0x12), 10, 0));
-        drawable(t, icon, color, 13);
+        t.setBackground(shape(c, alpha(color, 0x22), 14, 0));
+        drawable(t, icon, color, 15);
         return t;
     }
 
     static LinearLayout segments(Context c, String[] labels, int selected, IntConsumer pick) {
         LinearLayout l = new LinearLayout(c);
         l.setPadding(dp(c, 3), dp(c, 3), dp(c, 3), dp(c, 3));
-        l.setBackground(shape(c, WHITE, 22, LINE));
+        l.setBackground(shape(c, CARD2, 28, 0));
         for (int i = 0; i < labels.length; i++) {
             final int k = i;
             TextView t = button(c, 0, labels[i], i == selected ? 0 : 2, v -> pick.accept(k));
-            if (i != selected) t.setBackground(ripple(shape(c, WHITE, 20, 0)));
+            if (i != selected) t.setBackground(ripple(shape(c, CARD2, 26, 0)));
             l.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         }
         return l;
+    }
+
+    static String ver(String v) { return v == null ? "?" : v.matches("(?i)v\\.?\\d.*") ? v : "v" + v; }
+
+    /* Scalloped circle used for icon bubbles and tile decoration. */
+    static class Blob extends Drawable {
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Path path = new Path();
+        final int lobes;
+        Blob(int color, int lobes) { p.setColor(color); this.lobes = lobes; }
+        @Override public void draw(Canvas c) {
+            float x = getBounds().exactCenterX(), y = getBounds().exactCenterY(), r = getBounds().width() / 2f;
+            path.reset();
+            for (int i = 0; i <= 120; i++) {
+                double a = i * Math.PI / 60;
+                float k = r * (.92f + .08f * (float) Math.cos(a * lobes));
+                float px = x + k * (float) Math.cos(a), py = y + k * (float) Math.sin(a);
+                if (i == 0) path.moveTo(px, py); else path.lineTo(px, py);
+            }
+            c.drawPath(path, p);
+        }
+        @Override public void setAlpha(int a) { p.setAlpha(a); }
+        @Override public void setColorFilter(ColorFilter f) { p.setColorFilter(f); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
     static List<File> volumes(Context c) {
