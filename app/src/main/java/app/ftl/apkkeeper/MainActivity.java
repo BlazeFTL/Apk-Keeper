@@ -22,6 +22,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntConsumer;
+import java.util.regex.*;
 import java.util.zip.*;
 
 public class MainActivity extends Activity {
@@ -33,7 +34,7 @@ public class MainActivity extends Activity {
     List<Apk> apks = new ArrayList<>(), shown = new ArrayList<>();
     List<App> apps = new ArrayList<>();
     final List<Object> rows = new ArrayList<>();
-    final Map<String, Long> installed = new HashMap<>();
+    final Map<String, PackageInfo> installed = new HashMap<>();
     final Map<String, Integer> copies = new HashMap<>();
     final Set<String> closed = new HashSet<>();
     final Set<Apk> grouped = new HashSet<>();
@@ -265,9 +266,9 @@ public class MainActivity extends Activity {
             Map<String, Long> best = new HashMap<>();
             for (Apk a : result) best.merge(a.pkg, a.code, Math::max);
             List<App> found2 = new ArrayList<>();
-            Map<String, Long> inst = new HashMap<>();
+            Map<String, PackageInfo> inst = new HashMap<>();
             for (PackageInfo p : pm.getInstalledPackages(0)) {
-                inst.put(p.packageName, p.getLongVersionCode());
+                inst.put(p.packageName, p);
                 int fl = p.applicationInfo.flags;
                 if ((fl & ApplicationInfo.FLAG_SYSTEM) != 0 && (fl & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0) continue;
                 App x = new App();
@@ -382,15 +383,15 @@ public class MainActivity extends Activity {
             for (Apk a : apks) perPkg.merge(a.pkg, 1, Integer::sum);
             Map<String, List<Apk>> groups = new HashMap<>();
             for (Apk a : apks) {
-                boolean in = inside(a.f);
-                Long i = installed.get(a.pkg);
-                /* Hide a folder copy of the installed version only if it is the app's sole file. */
-                if (in && i != null && i == a.code && perPkg.get(a.pkg) == 1) continue;
-                if (filter == 2 && (i == null || a.code >= i) || filter == 3 && i != null || filter == 4 && in) continue;
+                boolean in = inside(a.f), sub = in && !a.f.getParentFile().equals(dir());
+                Integer s = vs(a);
+                /* Hide a sole copy that is done: installed version in the folder, or sorted and not installed. */
+                if (perPkg.get(a.pkg) == 1 && (in && s != null && s == 0 || sub && s == null)) continue;
+                if (filter == 2 && (s == null || s >= 0) || filter == 3 && s != null || filter == 4 && in) continue;
                 if (!(a.f.getPath() + " " + a.pkg + " " + a.label + " " + a.ver).toLowerCase(Locale.ROOT).contains(q)) continue;
                 groups.computeIfAbsent(group(a), k -> new ArrayList<>()).add(a);
             }
-            for (List<Apk> g : groups.values()) g.sort((x, y) -> Long.compare(y.code, x.code));
+            for (List<Apk> g : groups.values()) g.sort((x, y) -> rank(y, x));
             List<String> keys = new ArrayList<>(groups.keySet());
             keys.sort(Comparator.comparing((String k) -> groups.get(k).get(0).label.toLowerCase(Locale.ROOT)).thenComparing(k -> k));
             for (String k : keys) {
@@ -406,8 +407,12 @@ public class MainActivity extends Activity {
         } else {
             for (App x : apps) {
                 x.best = -1;
-                for (Apk a : apks) if (a.pkg.equals(x.pi.packageName) && inside(a.f)) x.best = Math.max(x.best, a.code);
-                if (x.best < x.code && (x.label + " " + x.pi.packageName).toLowerCase(Locale.ROOT).contains(q)) rows.add(x);
+                boolean ok = false;
+                for (Apk a : apks) if (a.pkg.equals(x.pi.packageName) && inside(a.f)) {
+                    x.best = a.code;
+                    ok |= cmp(a.ver, a.code, x.pi.versionName, x.code) >= 0;
+                }
+                if (!ok && (x.label + " " + x.pi.packageName).toLowerCase(Locale.ROOT).contains(q)) rows.add(x);
                 else x.sel = false;
             }
         }
@@ -432,6 +437,68 @@ public class MainActivity extends Activity {
         actions.setVisibility(n > 0 && !busy ? View.VISIBLE : View.GONE);
     }
 
+    /* Version name first, version code second. Placeholder codes set by mods are ignored on equal names. */
+    static String[] nums(String v) {
+        for (String re : new String[]{"\\d+(\\.\\d+)+", "\\d+"}) {
+            Matcher m = Pattern.compile(re).matcher(String.valueOf(v));
+            if (m.find()) return m.group().split("\\.");
+        }
+        return new String[0];
+    }
+
+    static boolean fake(long c) { return c == 999999999L || c == Integer.MAX_VALUE; }
+
+    static int cmp(String v1, long c1, String v2, long c2) {
+        String[] x = nums(v1), y = nums(v2);
+        if (x.length > 0 && y.length > 0) {
+            for (int i = 0; i < Math.max(x.length, y.length); i++) {
+                String p = i < x.length ? x[i].replaceFirst("^0+(?=\\d)", "") : "0";
+                String q = i < y.length ? y[i].replaceFirst("^0+(?=\\d)", "") : "0";
+                if (!p.equals(q)) return p.length() != q.length() ? Integer.compare(p.length(), q.length()) : Integer.signum(p.compareTo(q));
+            }
+            if (fake(c1) || fake(c2)) return 0;
+        }
+        return Long.compare(c1, c2);
+    }
+
+    static int rank(Apk x, Apk y) {
+        int d = cmp(x.ver, x.code, y.ver, y.code);
+        return d != 0 ? d : Long.compare(x.code, y.code);
+    }
+
+    /* File versus installed app; null if not installed. */
+    Integer vs(Apk a) {
+        PackageInfo p = installed.get(a.pkg);
+        return p == null ? null : cmp(a.ver, a.code, p.versionName, p.getLongVersionCode());
+    }
+
+    /* Subfolder of the selected folder where this app is already sorted. */
+    File home(String pkg) {
+        Apk best = null;
+        if (!pkg.equals("?")) for (Apk a : apks)
+            if (a.pkg.equals(pkg) && inside(a.f) && !a.f.getParentFile().equals(dir()) && (best == null || rank(a, best) > 0)) best = a;
+        return best == null ? null : best.f.getParentFile();
+    }
+
+    Apk current(String pkg) {
+        for (Apk a : apks) if (a.pkg.equals(pkg) && inside(a.f) && Integer.valueOf(0).equals(vs(a))) return a;
+        return null;
+    }
+
+    static String shortPath(File f) {
+        return f.getPath().replaceFirst("^/storage/emulated/0", "Phone").replaceFirst("^/storage/[^/]+", "SD card");
+    }
+
+    void line(LinearLayout col, String key, String value) {
+        LinearLayout l = new LinearLayout(this);
+        l.setPadding(0, dp(4), 0, 0);
+        l.addView(text(key, 12, SUB), dp(68), -2);
+        l.addView(text(value, 13, INK), new LinearLayout.LayoutParams(0, -2, 1));
+        col.addView(l);
+    }
+
+    void action(LinearLayout card, String label, View.OnClickListener c) { add(card, pill(label, PRI, Color.WHITE, c), -1, 0); }
+
     View row(Object o) {
         if (o instanceof Head) {
             Head h = (Head) o;
@@ -447,55 +514,58 @@ public class MainActivity extends Activity {
         }
         Apk a = o instanceof Apk ? (Apk) o : null;
         App x = a == null ? (App) o : null;
-        boolean on = a != null ? a.sel : x.sel;
-        LinearLayout card = new LinearLayout(this), col = new LinearLayout(this), pills = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(dp(12), dp(12), dp(6), dp(12));
+        boolean on = a != null ? a.sel : x.sel, child = a != null && grouped.contains(a);
+        LinearLayout card = new LinearLayout(this), top = new LinearLayout(this), titles = new LinearLayout(this), pills = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(12), dp(10), dp(12));
         card.setBackground(round(on ? SEL : CARD));
+        top.setGravity(Gravity.CENTER_VERTICAL);
         ImageView icon = new ImageView(this);
-        card.addView(icon, dp(44), dp(44));
-        TextView name = text(a != null ? a.label : x.label, 16, INK);
+        top.addView(icon, dp(40), dp(40));
+        TextView name = text(a == null ? x.label : child ? a.f.getName() : a.label, child ? 14 : 16, INK);
         name.setTypeface(null, Typeface.BOLD);
-        col.addView(name);
-        if (a != null) {
-            col.addView(text(a.pkg, 12, PRI));
-            col.addView(text(a.f.getName(), 13, INK));
-            col.addView(text("v" + a.ver + " (" + a.code + ")  " + android.text.format.Formatter.formatShortFileSize(this, a.size), 12, SUB));
-            Long i = installed.get(a.pkg);
-            if (i == null) add(pills, pill("Not installed", 0xFFE6E0E9, INK, null), -2, 0);
-            else if (a.code < i) add(pills, pill("Older", 0xFFFFDAD6, 0xFF8C1D18, null), -2, 0);
-            else if (a.code > i) add(pills, pill("Newer", 0xFFD3E3FD, 0xFF0842A0, null), -2, 0);
-            else add(pills, pill("Installed", 0xFFC4EED0, 0xFF0F5223, null), -2, 0);
-            if (a.hash != null && copies.getOrDefault(a.hash, 0) > 1) add(pills, pill("Identical", 0xFFFFD8E4, 0xFF633B48, null), -2, 0);
-            add(pills, pill(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(new Date(a.f.lastModified())), 0xFFFFFFFF, SUB, null), -2, 0);
-            col.addView(pills);
-            col.addView(text(a.f.getParent(), 11, SUB));
-            App app = byPkg.get(a.pkg);
-            if (app != null && a.code < app.code) {
-                Apk cur = null;
-                for (Apk c : apks) if (c.pkg.equals(a.pkg) && c.code >= app.code && (cur == null || inside(c.f))) cur = c;
-                TextView info = text("Installed: v" + app.pi.versionName + (cur == null ? ", no APK copy" : ", copy in " + cur.f.getParent()), 12, INK);
-                info.setPadding(0, dp(6), 0, 0);
-                col.addView(info);
-                if (cur == null || !inside(cur.f)) add(col, pill("Back up v" + app.pi.versionName, PRI, Color.WHITE, v -> update(app, a)), -2, 0);
-            }
-            boolean has = installed.containsKey(a.pkg);
-            icon(icon, has ? a.pkg : a.f.getPath(), a.pkg, has ? null : a.f);
-        } else {
-            col.addView(text(x.pi.packageName + "\nv" + x.pi.versionName + " (" + x.code + ")", 12, SUB));
-            add(pills, pill(x.best < 0 ? "Not in folder" : "Folder copy is older", 0xFFFFDAD6, 0xFF8C1D18, null), -2, 0);
-            col.addView(pills);
-            icon(icon, x.pi.packageName, x.pi.packageName, null);
-        }
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
-        p.leftMargin = dp(12);
-        card.addView(col, p);
+        titles.addView(name);
+        if (!child) titles.addView(text(a != null ? a.pkg : x.pi.packageName, 12, SUB));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1);
+        tp.leftMargin = dp(12);
+        top.addView(titles, tp);
         CheckBox box = new CheckBox(this);
         box.setChecked(on);
         box.setClickable(false);
         box.setFocusable(false);
-        card.addView(box);
+        top.addView(box);
+        card.addView(top);
+        card.addView(pills);
+        if (a != null) {
+            Integer s = vs(a);
+            PackageInfo inst = installed.get(a.pkg);
+            if (s == null) add(pills, pill("Not installed", 0xFFE6E0E9, INK, null), -2, 0);
+            else if (s < 0) add(pills, pill("Older than installed " + inst.versionName, 0xFFFFDAD6, 0xFF8C1D18, null), -2, 0);
+            else if (s > 0) add(pills, pill("Newer than installed " + inst.versionName, 0xFFD3E3FD, 0xFF0842A0, null), -2, 0);
+            else add(pills, pill("Installed", 0xFFC4EED0, 0xFF0F5223, null), -2, 0);
+            if (a.hash != null && copies.getOrDefault(a.hash, 0) > 1) add(pills, pill("Identical", 0xFFFFD8E4, 0xFF633B48, null), -2, 0);
+            line(card, "Version", a.ver + "  (code " + a.code + (fake(a.code) ? ", faked by mod)" : ")"));
+            line(card, "Size", android.text.format.Formatter.formatShortFileSize(this, a.size));
+            line(card, "Modified", java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(new Date(a.f.lastModified())));
+            line(card, "Folder", shortPath(a.f.getParentFile()));
+            if (!child) line(card, "File", a.f.getName());
+            App app = byPkg.get(a.pkg);
+            File home = home(a.pkg);
+            if (s != null && s < 0) {
+                Apk cur = current(a.pkg);
+                if (cur != null) action(card, "Delete old copies", v -> cleanup(cur));
+                else if (app != null) action(card, "Back up installed " + app.pi.versionName, v -> update(app, a));
+            } else if (home != null && !inside(a.f)) action(card, "Move to " + shortPath(home), v -> moveTo(a, home));
+            boolean has = inst != null;
+            icon(icon, has ? a.pkg : a.f.getPath(), a.pkg, has ? null : a.f);
+        } else {
+            add(pills, pill(x.best < 0 ? "Not in folder" : "Folder copy is older", 0xFFFFDAD6, 0xFF8C1D18, null), -2, 0);
+            line(card, "Installed", x.pi.versionName + "  (code " + x.code + ")");
+            File home = home(x.pi.packageName);
+            line(card, "Save to", shortPath(home != null ? home : dir()));
+            icon(icon, x.pi.packageName, x.pi.packageName, null);
+        }
         card.setOnClickListener(v -> {
             boolean now = !box.isChecked();
             if (a != null) a.sel = now; else x.sel = now;
@@ -506,7 +576,7 @@ public class MainActivity extends Activity {
         LinearLayout wrap = new LinearLayout(this);
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1);
         cp.setMargins(0, dp(4), dp(10), dp(4));
-        if (a != null && grouped.contains(a)) {
+        if (child) {
             View rail = new View(this);
             rail.setBackgroundColor(PRI);
             LinearLayout.LayoutParams r = new LinearLayout.LayoutParams(dp(3), -1);
@@ -520,18 +590,68 @@ public class MainActivity extends Activity {
 
     void update(App app, Apk old) {
         if (busy) return;
-        File there = old.f.getParentFile(), d = dir();
+        File home = home(app.pi.packageName);
+        List<File> to = new ArrayList<>();
+        List<String> items = new ArrayList<>();
+        for (File f : new File[]{home, dir(), old.f.getParentFile()}) {
+            if (f == null || to.contains(f)) continue;
+            to.add(f);
+            items.add((f.equals(home) ? "Its category folder" : f.equals(dir()) ? "Selected folder" : "Next to old file") + "\n" + shortPath(f));
+        }
         new AlertDialog.Builder(this).setTitle("Back up " + app.label + " " + app.pi.versionName)
-            .setItems(new String[]{"Save to selected folder, keep old file\n" + d, "Replace old file\n" + there}, (dlg, w) -> {
-                Runnable go = () -> work(Collections.<Job>singletonList(() -> {
-                    Apk n = parse(save(app, w == 0 ? d : there));
-                    runOnUiThread(() -> apks.add(n));
-                    if (w == 1) remove(old);
-                }));
-                if (w == 0) go.run();
-                else confirm("Replace old file?", old.f.getPath() + "\n\nwill be permanently deleted.", go);
-            })
+            .setItems(items.toArray(new String[0]), (dlg, w) -> backupTo(app, to.get(w)))
             .setNegativeButton("Cancel", null).show();
+    }
+
+    void backupTo(App app, File d) {
+        for (Apk a : apks) if (a.pkg.equals(app.pi.packageName) && d.equals(a.f.getParentFile()) && Integer.valueOf(0).equals(vs(a))) {
+            cleanup(a);
+            return;
+        }
+        work(Collections.<Job>singletonList(() -> {
+            Apk n = parse(save(app, d));
+            runOnUiThread(() -> { apks.add(n); cleanup(n); });
+        }));
+    }
+
+    void shift(Apk a, File d) throws IOException {
+        Files.createDirectories(d.toPath());
+        File from = a.f, to = free(d, from.getName());
+        Files.move(from.toPath(), to.toPath());
+        to.setLastModified(System.currentTimeMillis());
+        seen(from, to);
+        runOnUiThread(() -> { a.f = to; a.sel = false; });
+    }
+
+    void moveTo(Apk a, File d) {
+        if (busy) return;
+        confirm("Move file?", "To " + shortPath(d), () -> work(Collections.<Job>singletonList(() -> {
+            shift(a, d);
+            runOnUiThread(() -> cleanup(a));
+        })));
+    }
+
+    /* Offers to delete the other files of the same package. Older ones start ticked. */
+    void cleanup(Apk keep) {
+        List<Apk> others = new ArrayList<>();
+        if (!keep.pkg.equals("?")) for (Apk a : apks) if (a != keep && a.pkg.equals(keep.pkg)) others.add(a);
+        if (others.isEmpty()) return;
+        String[] items = new String[others.size()];
+        boolean[] on = new boolean[items.length];
+        for (int i = 0; i < items.length; i++) {
+            Apk a = others.get(i);
+            int c = cmp(a.ver, a.code, keep.ver, keep.code);
+            on[i] = c < 0 || c == 0 && a.size == keep.size;
+            items[i] = a.ver + ", " + android.text.format.Formatter.formatShortFileSize(this, a.size) + "\n" + shortPath(a.f);
+        }
+        new AlertDialog.Builder(this).setTitle("Permanently delete other copies?")
+            .setMultiChoiceItems(items, on, (dlg, i, checked) -> on[i] = checked)
+            .setPositiveButton("Delete ticked", (dlg, w) -> {
+                List<Job> jobs = new ArrayList<>();
+                for (int i = 0; i < on.length; i++) if (on[i]) { Apk a = others.get(i); jobs.add(() -> remove(a)); }
+                if (!jobs.isEmpty()) work(jobs);
+            })
+            .setNegativeButton("Keep all", null).show();
     }
 
     void icon(ImageView v, String key, String pkg, File f) {
@@ -563,14 +683,14 @@ public class MainActivity extends Activity {
     /* Ticks only older versions and byte-identical extras, per package. Folder copies are kept first. */
     void autoSelect() {
         if (tab != 0) { show(0); }
-        Map<String, Long> max = new HashMap<>();
-        for (Apk a : apks) max.merge(a.pkg, a.code, Math::max);
+        Map<String, Apk> max = new HashMap<>();
+        for (Apk a : apks) max.merge(a.pkg, a, (x, y) -> rank(x, y) >= 0 ? x : y);
         Set<String> seen = new HashSet<>();
         List<Apk> sorted = new ArrayList<>(apks);
         sorted.sort((x, y) -> inside(x.f) != inside(y.f) ? (inside(x.f) ? -1 : 1) : Long.compare(y.f.lastModified(), x.f.lastModified()));
         for (Apk a : sorted) {
             boolean extra = a.hash != null && !seen.add(a.hash);
-            a.sel = !a.pkg.equals("?") && (a.code < max.get(a.pkg) || extra);
+            a.sel = !a.pkg.equals("?") && (cmp(a.ver, a.code, max.get(a.pkg).ver, max.get(a.pkg).code) < 0 || extra);
         }
         refresh();
     }
@@ -651,14 +771,7 @@ public class MainActivity extends Activity {
     void move() {
         File d = dir();
         List<Job> jobs = new ArrayList<>();
-        for (Apk a : picked()) if (!inside(a.f)) jobs.add(() -> {
-            Files.createDirectories(d.toPath());
-            File from = a.f, to = free(d, from.getName());
-            Files.move(from.toPath(), to.toPath());
-            to.setLastModified(System.currentTimeMillis());
-            seen(from, to);
-            runOnUiThread(() -> { a.f = to; a.sel = false; });
-        });
+        for (Apk a : picked()) if (!inside(a.f)) jobs.add(() -> shift(a, d));
         if (busy) return;
         if (jobs.isEmpty()) { Toast.makeText(this, "Already in the folder", Toast.LENGTH_SHORT).show(); return; }
         confirm("Move " + jobs.size() + " files?", "To " + d, () -> work(jobs));
@@ -693,15 +806,16 @@ public class MainActivity extends Activity {
         List<File> old = new ArrayList<>();
         for (App x : pickedApps()) {
             List<Apk> mine = new ArrayList<>();
-            if (swap) for (Apk a : apks) if (a.pkg.equals(x.pi.packageName) && a.code < x.code) { mine.add(a); old.add(a.f); }
+            if (swap) for (Apk a : apks) if (a.pkg.equals(x.pi.packageName) && cmp(a.ver, a.code, x.pi.versionName, x.code) < 0) { mine.add(a); old.add(a.f); }
+            File h = home(x.pi.packageName), to = h != null ? h : d;
             jobs.add(() -> {
-                Apk n = parse(save(x, d));
+                Apk n = parse(save(x, to));
                 runOnUiThread(() -> apks.add(n));
                 for (Apk a : mine) remove(a);
             });
         }
         if (busy || jobs.isEmpty()) return;
-        String msg = "Save to " + d + (old.isEmpty() ? "" : "\n\nThese older files will be permanently deleted:\n\n" + names(old));
+        String msg = "Save to " + d + "\n(apps already in a subfolder are saved there)" + (old.isEmpty() ? "" : "\n\nThese older files will be permanently deleted:\n\n" + names(old));
         confirm((swap ? "Swap " : "Back up ") + jobs.size() + " apps?", msg, () -> work(jobs));
     }
 
