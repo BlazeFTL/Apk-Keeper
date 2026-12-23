@@ -57,6 +57,12 @@ public class MainActivity extends Activity {
     final String[] MODES = {"Package", "App name", "File name"};
     final String[] SHOW = {"All", "Duplicates", "Older than installed", "Not installed", "Outside folder"};
 
+    /* {card background, text color}: green, blue, red, purple, peach */
+    static final int[][] TONE = {{0xFFDDF2E0, 0xFF0F5C26}, {0xFFDCE7FB, 0xFF0D3C8C}, {0xFFFCE0DE, 0xFF8C1D18}, {0xFFEBDDF8, 0xFF4A148C}, {0xFFF8E2D0, 0xFF7A3408}};
+    static final int HEAD = 0xFFE6DCF8;
+    final Map<Object, View> views = new IdentityHashMap<>();
+    ListView listView;
+
     int dp(int v) { return Ui.dp(this, v); }
 
     TextView text(String s, float size, int color) { return Ui.text(this, s, size, color, false); }
@@ -76,10 +82,12 @@ public class MainActivity extends Activity {
         return p;
     }
 
-    TextView chip(LinearLayout row, int icon, String label, View.OnClickListener c) {
+    TextView chip(LinearLayout row, int icon, String label, int tone, View.OnClickListener c) {
         TextView t = Ui.button(this, 0, label, 2, c);
         t.setMinHeight(dp(42));
-        Ui.drawable(t, icon, Ui.PRI, 19);
+        t.setTextColor(TONE[tone][1]);
+        t.setBackground(Ui.ripple(Ui.shape(this, TONE[tone][0], 26, 0)));
+        Ui.drawable(t, icon, TONE[tone][1], 19);
         row.addView(t, lp(-2, -2, 0, 3, 2, 3, 2));
         return t;
     }
@@ -108,6 +116,9 @@ public class MainActivity extends Activity {
         LinearLayout root = box(true);
         root.setBackgroundColor(Ui.BG);
 
+        LinearLayout top = box(true);
+        top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{HEAD, Ui.BG}));
+        getWindow().setStatusBarColor(HEAD);
         LinearLayout bar = box(false);
         bar.setPadding(dp(16), dp(14), dp(10), dp(10));
         ImageView logo = new ImageView(this);
@@ -117,7 +128,7 @@ public class MainActivity extends Activity {
         bar.addView(Ui.iconButton(this, R.drawable.ic_refresh, v -> scan()), dp(46), dp(46));
         bar.addView(new View(this), dp(8), 1);
         bar.addView(Ui.iconButton(this, R.drawable.ic_settings, v -> startActivity(new Intent(this, SettingsActivity.class))), dp(46), dp(46));
-        root.addView(bar);
+        top.addView(bar);
 
         search = new EditText(this);
         search.setHint("Search name, package, version, path");
@@ -126,7 +137,7 @@ public class MainActivity extends Activity {
         search.setHintTextColor(Ui.SUB);
         search.setSingleLine();
         search.setText(query);
-        search.setBackground(Ui.shape(this, Ui.CARD, 28, 0));
+        search.setBackground(Ui.shape(this, Ui.WHITE, 28, 0));
         search.setPadding(dp(18), dp(14), dp(18), dp(14));
         Ui.drawable(search, R.drawable.ic_search, Ui.SUB, 18);
         search.addTextChangedListener(new TextWatcher() {
@@ -134,22 +145,23 @@ public class MainActivity extends Activity {
             public void onTextChanged(CharSequence s, int a, int c, int d) {}
             public void afterTextChanged(Editable e) { query = e.toString(); refresh(); }
         });
-        root.addView(search, lp(-1, -2, 0, 12, 0, 12, 6));
+        top.addView(search, lp(-1, -2, 0, 12, 0, 12, 6));
 
         LinearLayout chips = box(false);
         chips.setPadding(dp(9), 0, dp(9), 0);
-        groupChip = chip(chips, R.drawable.ic_layers, "", v -> menu(v, MODES, i -> { mode = i; refresh(); }));
-        showChip = chip(chips, R.drawable.ic_filter, "", v -> menu(v, SHOW, i -> { filter = i; refresh(); }));
-        chip(chips, R.drawable.ic_selectall, "Select all", v -> selectAll());
-        chip(chips, R.drawable.ic_auto, "Auto-select old", v -> autoSelect());
-        chip(chips, R.drawable.ic_collapse, "Collapse", v -> {
+        groupChip = chip(chips, R.drawable.ic_layers, "", 1, v -> menu(v, MODES, i -> { mode = i; refresh(); }));
+        showChip = chip(chips, R.drawable.ic_filter, "", 3, v -> menu(v, SHOW, i -> { filter = i; refresh(); }));
+        chip(chips, R.drawable.ic_selectall, "Select all", 0, v -> selectAll());
+        chip(chips, R.drawable.ic_auto, "Auto-select old", 4, v -> autoSelect());
+        chip(chips, R.drawable.ic_collapse, "Collapse", 2, v -> {
             if (closed.isEmpty()) { for (Object o : rows) if (o instanceof Head) closed.add(((Head) o).key); } else closed.clear();
             refresh();
         });
         HorizontalScrollView scroll = new HorizontalScrollView(this);
         scroll.setHorizontalScrollBarEnabled(false);
         scroll.addView(chips);
-        root.addView(scroll);
+        top.addView(scroll);
+        root.addView(top);
 
         progress = new Progress(this);
         progress.setVisibility(busy ? View.VISIBLE : View.GONE);
@@ -158,7 +170,8 @@ public class MainActivity extends Activity {
         status.setPadding(dp(18), dp(6), dp(18), dp(2));
         root.addView(status);
 
-        ListView list = new ListView(this);
+        ListView list = listView = new ListView(this);
+        views.clear();
         list.setDivider(null);
         list.setSelector(new ColorDrawable(0));
         list.setPadding(0, 0, 0, dp(96));
@@ -169,7 +182,9 @@ public class MainActivity extends Activity {
             public int getCount() { return rows.size(); }
             public Object getItem(int i) { return rows.get(i); }
             public long getItemId(int i) { return i; }
-            public View getView(int i, View old, ViewGroup parent) { return row(rows.get(i)); }
+            public View getView(int i, View old, ViewGroup parent) { return views.computeIfAbsent(rows.get(i), o -> row(o)); }
+            /* Rows are cached above, so ListView must not recycle them. */
+            @Override public int getItemViewType(int i) { return IGNORE_ITEM_VIEW_TYPE; }
         };
         list.setAdapter(adapter);
         FrameLayout body = new FrameLayout(this);
@@ -200,7 +215,7 @@ public class MainActivity extends Activity {
         int width = !floating ? -1 : sized ? screen * prefs.getInt("barw", 80) / 100 : screen - dp(20);
         FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(width, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         if (floating) p.bottomMargin = dp(12);
-        bar.setBackground(Ui.shape(this, Ui.CARD2, floating ? 36 : 0, 0));
+        bar.setBackground(Ui.shape(this, floating ? Ui.WHITE : Ui.BG, floating ? 36 : 0, 0));
         bar.setElevation(dp(floating ? 10 : 6));
         body.addView(bar, p);
     }
@@ -223,7 +238,7 @@ public class MainActivity extends Activity {
         TextView l = bold(label, 13, on ? Ui.PRI : Ui.SUB);
         l.setGravity(Gravity.CENTER);
         item.addView(l);
-        item.setBackground(Ui.ripple(Ui.shape(this, Ui.CARD2, 30, 0)));
+        item.setBackground(new RippleDrawable(ColorStateList.valueOf(Ui.alpha(Ui.PRI, 0x30)), null, Ui.shape(this, Ui.WHITE, 30, 0)));
         item.setOnClickListener(v -> show(t));
         nav.addView(item, new LinearLayout.LayoutParams(0, -2, 1));
     }
@@ -253,7 +268,12 @@ public class MainActivity extends Activity {
         startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName())));
     }
 
-    void show(int t) { tab = t; refresh(); }
+    void show(int t) {
+        if (tab == t) return;
+        tab = t;
+        refresh();
+        listView.setSelection(0);
+    }
 
     List<File> volumes() { return Ui.volumes(this); }
 
@@ -419,6 +439,7 @@ public class MainActivity extends Activity {
     void refresh() {
         if (adapter == null) return;
         rows.clear();
+        views.clear();
         shown.clear();
         copies.clear();
         grouped.clear();
@@ -449,13 +470,16 @@ public class MainActivity extends Activity {
                 if (g.size() > 1) {
                     rows.add(new Head(k, g.get(0).label, g));
                     grouped.addAll(g);
+                    if (!closed.contains(k)) rows.addAll(g);
                 } else rows.addAll(g);
             }
         } else {
+            Map<String, List<Apk>> saved = new HashMap<>();
+            for (Apk a : apks) if (inside(a.f)) saved.computeIfAbsent(a.pkg, k -> new ArrayList<>()).add(a);
             for (App x : apps) {
                 x.best = -1;
                 boolean ok = false;
-                for (Apk a : apks) if (a.pkg.equals(x.pi.packageName) && inside(a.f)) {
+                for (Apk a : saved.getOrDefault(x.pi.packageName, Collections.<Apk>emptyList())) {
                     x.best = a.code;
                     ok |= cmp(a.ver, a.code, x.pi.versionName, x.code) >= 0;
                 }
@@ -487,55 +511,61 @@ public class MainActivity extends Activity {
 
     String size(long bytes) { return android.text.format.Formatter.formatShortFileSize(this, bytes); }
 
-    void stat(LinearLayout row, String value, String label, int color) {
-        if (row.getChildCount() > 0) {
-            View line = new View(this);
-            line.setBackgroundColor(Ui.LINE);
-            row.addView(line, dp(1), dp(32));
-        }
+    FrameLayout tile(int tone, int lobes, View content) {
+        FrameLayout t = new FrameLayout(this);
+        t.setBackground(Ui.shape(this, TONE[tone][0], 26, 0));
+        t.setClipToOutline(true);
+        View deco = new View(this);
+        deco.setBackground(new Ui.Blob(Ui.alpha(TONE[tone][1], 0x18), lobes));
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(dp(68), dp(68), Gravity.BOTTOM | Gravity.END);
+        p.setMargins(0, 0, -dp(18), -dp(20));
+        t.addView(deco, p);
+        content.setPadding(dp(14), dp(12), dp(12), dp(12));
+        t.addView(content);
+        return t;
+    }
+
+    void stat(LinearLayout row, String value, String label, int tone, int lobes) {
         LinearLayout c = box(true);
-        c.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView v = bold(value, 18, color);
-        v.setSingleLine();
-        v.setEllipsize(TextUtils.TruncateAt.END);
-        v.setGravity(Gravity.CENTER);
-        c.addView(v);
-        TextView l = text(label, 12.5f, Ui.SUB);
-        l.setGravity(Gravity.CENTER);
-        c.addView(l);
-        row.addView(c, new LinearLayout.LayoutParams(0, -2, 1));
+        c.addView(bold(value, 21, TONE[tone][1]));
+        c.addView(text(label, 13, TONE[tone][1]));
+        row.addView(tile(tone, lobes, c), lp(0, -1, 1, 4, 0, 4, 0));
+    }
+
+    /* Solid button in a card's text color. */
+    TextView solid(int icon, String label, int color, View.OnClickListener c) {
+        TextView t = Ui.button(this, icon, label, 0, c);
+        t.setBackground(Ui.ripple(Ui.shape(this, color, 26, 0)));
+        return t;
     }
 
     void summarize() {
         summary.removeAllViews();
-        LinearLayout card = box(true), stats = box(false), folder = box(false);
-        card.setPadding(dp(14), dp(16), dp(14), dp(14));
-        card.setBackground(Ui.gradient(this, Ui.alpha(Ui.PRI, 0x2B), Ui.alpha(Ui.SEC, 0x1C), 28));
+        LinearLayout stats = box(false), folder = box(false);
         long total = 0, waste = 0;
         List<Apk> old = new ArrayList<>();
         for (Apk a : apks) {
             total += a.size;
             if (older(a)) { old.add(a); waste += a.size; }
         }
-        stat(stats, String.valueOf(apks.size()), "APK files", Ui.PRI);
-        stat(stats, size(total), "Total size", Ui.INK);
-        stat(stats, String.valueOf(old.size()), "Old versions", old.isEmpty() ? Ui.INK : Ui.RED);
-        card.addView(stats);
-        TextView path = text(shortPath(dir()), 14.5f, Ui.INK);
+        stat(stats, String.valueOf(apks.size()), "APK files", 3, 8);
+        stat(stats, size(total), "Total size", 1, 4);
+        stat(stats, String.valueOf(old.size()), "Old versions", 2, 6);
+        summary.addView(stats, lp(-1, -2, 0, 8, 6, 8, 0));
+        TextView path = text(shortPath(dir()), 15, TONE[4][1]);
         path.setSingleLine();
         path.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        Ui.drawable(path, R.drawable.ic_folder, Ui.PRI, 18);
+        Ui.drawable(path, R.drawable.ic_folder, TONE[4][1], 20);
         folder.addView(path, new LinearLayout.LayoutParams(0, -2, 1));
-        folder.addView(Ui.button(this, 0, "Change", 1, v -> Ui.pickFolder(this, dir(), () -> {
+        folder.addView(solid(0, "Change", TONE[4][1], v -> Ui.pickFolder(this, dir(), () -> {
             /* Show what can be moved in. */
             tab = 0;
             filter = 4;
             refresh();
         })));
-        card.addView(folder, lp(-1, -2, 0, 0, 14, 0, 0));
+        summary.addView(tile(4, 9, folder), lp(-1, -2, 0, 12, 8, 12, 0));
         if (!old.isEmpty() && !busy)
-            card.addView(Ui.button(this, R.drawable.ic_trash, "Delete old versions (frees " + size(waste) + ")", 3, v -> deleteOld(old)), lp(-1, -2, 0, 0, 8, 0, 0));
-        summary.addView(card, lp(-1, -2, 0, 12, 4, 12, 6));
+            summary.addView(solid(R.drawable.ic_trash, "Delete old versions (frees " + size(waste) + ")", TONE[2][1], v -> deleteOld(old)), lp(-1, -2, 0, 12, 8, 12, 0));
         if (rows.isEmpty() && !busy) {
             TextView e = text(!scanned ? "Allow file access, then tap refresh to scan." : tab == 0 ? "No APKs match. Try another search or filter." : "Every app is backed up.", 14, Ui.SUB);
             e.setGravity(Gravity.CENTER);
@@ -576,12 +606,17 @@ public class MainActivity extends Activity {
     }
 
     /* Version name first, version code second. Placeholder codes set by mods are ignored on equal names. */
+    static final Pattern DOTTED = Pattern.compile("\\d+(\\.\\d+)+"), PLAIN = Pattern.compile("\\d+");
+    static final Map<String, String[]> NUMS = new ConcurrentHashMap<>();
+
     static String[] nums(String v) {
-        for (String re : new String[]{"\\d+(\\.\\d+)+", "\\d+"}) {
-            Matcher m = Pattern.compile(re).matcher(String.valueOf(v));
-            if (m.find()) return m.group().split("\\.");
-        }
-        return new String[0];
+        return NUMS.computeIfAbsent(String.valueOf(v), s -> {
+            Matcher m = DOTTED.matcher(s);
+            if (!m.find() && !(m = PLAIN.matcher(s)).find()) return new String[0];
+            String[] p = m.group().split("\\.");
+            for (int i = 0; i < p.length; i++) p[i] = p[i].replaceFirst("^0+(?=\\d)", "");
+            return p;
+        });
     }
 
     static boolean fake(long c) { return c == 999999999L || c == Integer.MAX_VALUE; }
@@ -590,8 +625,8 @@ public class MainActivity extends Activity {
         String[] x = nums(v1), y = nums(v2);
         if (x.length > 0 && y.length > 0) {
             for (int i = 0; i < Math.max(x.length, y.length); i++) {
-                String p = i < x.length ? x[i].replaceFirst("^0+(?=\\d)", "") : "0";
-                String q = i < y.length ? y[i].replaceFirst("^0+(?=\\d)", "") : "0";
+                String p = i < x.length ? x[i] : "0";
+                String q = i < y.length ? y[i] : "0";
                 if (!p.equals(q)) return p.length() != q.length() ? Integer.compare(p.length(), q.length()) : Integer.signum(p.compareTo(q));
             }
             if (fake(c1) || fake(c2)) return 0;
@@ -627,123 +662,110 @@ public class MainActivity extends Activity {
         return f.getPath().replaceFirst("^/storage/emulated/0", "Phone").replaceFirst("^/storage/[^/]+", "SD card");
     }
 
-    void line(LinearLayout col, int icon, String value) {
-        TextView t = text(value, 13.5f, Ui.SUB);
-        Ui.drawable(t, icon, Ui.PRI, 17);
-        col.addView(t, lp(-1, -2, 0, 0, 6, 0, 0));
+    void field(LinearLayout col, String label, String value, int color) {
+        SpannableString s = new SpannableString(label + " : " + value);
+        s.setSpan(new android.text.style.ForegroundColorSpan(color), 0, label.length() + 2, 0);
+        s.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, label.length(), 0);
+        TextView t = text("", 14.5f, Ui.INK);
+        t.setText(s);
+        t.setSingleLine();
+        t.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        col.addView(t, lp(-1, -2, 0, 0, 5, 0, 0));
     }
 
-    void action(LinearLayout card, int icon, String label, int kind, View.OnClickListener c) {
-        card.addView(Ui.button(this, icon, label, kind, c), lp(-1, -2, 0, 0, 8, 0, 0));
+    void action(LinearLayout card, int icon, String label, int color, View.OnClickListener c) {
+        card.addView(solid(icon, label, color, c), lp(-1, -2, 0, 0, 10, 0, 0));
     }
 
     View row(Object o) {
-        if (o instanceof Head) return group((Head) o);
+        if (o instanceof Head) return header((Head) o);
         Apk a = o instanceof Apk ? (Apk) o : null;
         App x = a == null ? (App) o : null;
         boolean on = a != null ? a.sel : x.sel, child = a != null && grouped.contains(a), old = a != null && older(a);
-        int edge = old ? Ui.alpha(Ui.RED, 0x99) : 0;
+        Integer s = a == null ? null : vs(a);
+        int tone = a == null ? (x.best < 0 ? 4 : 2) : old || s != null && s < 0 ? 2 : s == null ? 3 : s > 0 ? 1 : 0;
+        int bg = TONE[tone][0], deep = TONE[tone][1];
         LinearLayout card = box(true), top = box(false), titles = box(true);
         Flow badges = new Flow(this);
         card.setPadding(dp(14), dp(14), dp(14), dp(14));
-        card.setBackground(cardBg(on, edge, child));
+        card.setBackground(cardBg(on, bg, deep));
         ImageView icon = new ImageView(this);
-        top.addView(icon, dp(52), dp(52));
-        TextView name = bold(a == null ? x.label : child ? a.f.getName() : a.label, child ? 14.5f : 17, Ui.INK);
-        titles.addView(name);
-        String sub = a == null ? x.pi.packageName : child ? "" : a.pkg;
-        if (!sub.isEmpty()) titles.addView(text(sub, 13, Ui.SUB));
+        top.addView(icon, dp(50), dp(50));
+        titles.addView(bold(a == null ? x.label : child ? a.f.getName() : a.label, child ? 15 : 17, Ui.INK));
+        if (!child) titles.addView(text(a == null ? x.pi.packageName : a.pkg, 13, deep));
         top.addView(titles, lp(0, -2, 1, 11, 0, 4, 0));
         CheckBox check = new CheckBox(this);
         check.setChecked(on);
         check.setClickable(false);
         check.setFocusable(false);
-        check.setButtonTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{Ui.PRI, Ui.SUB}));
+        check.setButtonTintList(ColorStateList.valueOf(deep));
         check.setScaleX(1.2f);
         check.setScaleY(1.2f);
         top.addView(check);
         card.addView(top);
-        if (a != null) {
-            LinearLayout strip = box(false);
-            stat(strip, Ui.ver(a.ver), "Version", old ? Ui.RED : Ui.PRI);
-            stat(strip, size(a.size), "Size", Ui.INK);
-            stat(strip, fake(a.code) ? "Faked" : String.valueOf(a.code), "Code", Ui.INK);
-            card.addView(strip, lp(-1, -2, 0, 0, 12, 0, 0));
-        }
         card.addView(badges, lp(-1, -2, 0, 0, 10, 0, 2));
         if (a != null) {
-            Integer s = vs(a);
             PackageInfo inst = installed.get(a.pkg);
-            if (old) badges.addView(Ui.badge(this, R.drawable.ic_clock, "Older file", Ui.RED));
-            else if (hasOld.contains(a.pkg)) badges.addView(Ui.badge(this, R.drawable.ic_up, "Newest file", Ui.GREEN));
-            if (s == null) badges.addView(Ui.badge(this, R.drawable.ic_phone, "Not installed", Ui.GREY));
-            else if (s < 0) badges.addView(Ui.badge(this, R.drawable.ic_phone, "Installed " + Ui.ver(inst.versionName), Ui.RED));
-            else if (s > 0) badges.addView(Ui.badge(this, R.drawable.ic_phone, "Above installed " + Ui.ver(inst.versionName), Ui.BLUE));
-            else badges.addView(Ui.badge(this, R.drawable.ic_check, "Installed", Ui.GREEN));
-            if (a.hash != null && copies.getOrDefault(a.hash, 0) > 1) badges.addView(Ui.badge(this, R.drawable.ic_copy, "Identical copy", Ui.PINK));
-            line(card, R.drawable.ic_clock, java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(new Date(a.f.lastModified())));
-            line(card, R.drawable.ic_folder, shortPath(a.f.getParentFile()));
-            if (!child) line(card, R.drawable.ic_save, a.f.getName());
+            if (s == null) badges.addView(Ui.badge(this, R.drawable.ic_phone, "Not installed", deep));
+            else if (s == 0) badges.addView(Ui.badge(this, R.drawable.ic_check, "Installed", deep));
+            else badges.addView(Ui.badge(this, R.drawable.ic_phone, (s < 0 ? "Installed " : "Above installed ") + Ui.ver(inst.versionName), deep));
+            if (old) badges.addView(Ui.badge(this, R.drawable.ic_clock, "Older file", deep));
+            else if (hasOld.contains(a.pkg)) badges.addView(Ui.badge(this, R.drawable.ic_up, "Newest file", deep));
+            if (a.hash != null && copies.getOrDefault(a.hash, 0) > 1) badges.addView(Ui.badge(this, R.drawable.ic_copy, "Identical copy", deep));
+            field(card, "Version", Ui.ver(a.ver) + " (" + (fake(a.code) ? "faked" : String.valueOf(a.code)) + ")", deep);
+            field(card, "Size", size(a.size), deep);
+            field(card, "Date", java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(new Date(a.f.lastModified())), deep);
+            field(card, "Path", shortPath(child ? a.f.getParentFile() : a.f), deep);
             App app = byPkg.get(a.pkg);
             File home = home(a.pkg);
-            if (old) action(card, R.drawable.ic_trash, "Delete this old version", 3, v -> deleteOld(Collections.singletonList(a)));
+            if (old) action(card, R.drawable.ic_trash, "Delete this old version", deep, v -> deleteOld(Collections.singletonList(a)));
             if (s != null && s < 0) {
                 Apk cur = current(a.pkg);
-                if (cur == null && app != null) action(card, R.drawable.ic_save, "Back up installed " + Ui.ver(app.pi.versionName), 1, v -> update(app, a));
-                else if (cur != null && !old) action(card, R.drawable.ic_trash, "Delete old copies", 3, v -> cleanup(cur));
-            } else if (!old && home != null && !inside(a.f)) action(card, R.drawable.ic_move, "Move to " + shortPath(home), 1, v -> moveTo(a, home));
-            boolean has = inst != null;
-            icon(icon, has ? a.pkg : a.f.getPath(), a.pkg, has ? null : a.f);
+                if (cur == null && app != null) action(card, R.drawable.ic_save, "Back up installed " + Ui.ver(app.pi.versionName), deep, v -> update(app, a));
+                else if (cur != null && !old) action(card, R.drawable.ic_trash, "Delete old copies", deep, v -> cleanup(cur));
+            } else if (!old && home != null && !inside(a.f)) action(card, R.drawable.ic_move, "Move to " + shortPath(home), deep, v -> moveTo(a, home));
+            icon(icon, inst != null ? a.pkg : a.f.getPath(), a.pkg, inst != null ? null : a.f);
         } else {
-            badges.addView(Ui.badge(this, R.drawable.ic_shield, x.best < 0 ? "Not in folder" : "Folder copy is older", Ui.RED));
-            line(card, R.drawable.ic_phone, "Installed " + x.pi.versionName + ", code " + x.code);
+            badges.addView(Ui.badge(this, R.drawable.ic_shield, x.best < 0 ? "Not in folder" : "Folder copy is older", deep));
+            field(card, "Version", Ui.ver(x.pi.versionName) + " (" + x.code + ")", deep);
             File home = home(x.pi.packageName);
-            line(card, R.drawable.ic_folder, "Save to " + shortPath(home != null ? home : dir()));
+            field(card, "Save to", shortPath(home != null ? home : dir()), deep);
             icon(icon, x.pi.packageName, x.pi.packageName, null);
         }
         card.setOnClickListener(v -> {
             boolean now = !check.isChecked();
             if (a != null) a.sel = now; else x.sel = now;
             check.setChecked(now);
-            card.setBackground(cardBg(now, edge, child));
+            card.setBackground(cardBg(now, bg, deep));
             bottom();
         });
         LinearLayout wrap = box(true);
-        wrap.addView(card, child ? lp(-1, -2, 0, 0, 8, 0, 0) : lp(-1, -2, 0, 12, 5, 12, 5));
+        wrap.addView(card, lp(-1, -2, 0, child ? 28 : 12, 4, 12, 4));
         return wrap;
     }
 
-    Drawable cardBg(boolean on, int edge, boolean child) {
-        GradientDrawable g = Ui.shape(this, child ? Ui.BG : Ui.CARD, child ? 20 : 28, edge);
-        if (on) {
-            g.setColor(child ? 0xFFF0E7FF : 0xFFE4D9F7);
-            g.setStroke(dp(2), Ui.PRI);
-        }
+    Drawable cardBg(boolean on, int bg, int deep) {
+        GradientDrawable g = Ui.shape(this, bg, 26, 0);
+        if (on) g.setStroke(dp(3), deep);
         return Ui.ripple(g);
     }
 
-    View group(Head h) {
-        boolean shut = closed.contains(h.key);
+    View header(Head h) {
         List<Apk> old = new ArrayList<>();
         for (Apk a : h.apks) if (older(a)) old.add(a);
-        LinearLayout frame = box(true), head = box(false), titles = box(true);
-        frame.setPadding(dp(8), dp(8), dp(8), dp(8));
-        frame.setBackground(Ui.shape(this, Ui.CARD2, 28, 0));
-        head.setPadding(dp(6), dp(4), dp(4), dp(4));
-        head.addView(Ui.image(this, shut ? R.drawable.ic_right : R.drawable.ic_down, Ui.PRI), dp(22), dp(22));
-        titles.addView(bold(h.title, 17, Ui.INK));
-        if (mode == 0) titles.addView(text(h.key, 13, Ui.SUB));
+        LinearLayout content = box(false), titles = box(true);
+        content.addView(Ui.image(this, closed.contains(h.key) ? R.drawable.ic_right : R.drawable.ic_down, TONE[3][1]), dp(24), dp(24));
+        titles.addView(bold(h.title, 17, TONE[3][1]));
+        if (mode == 0) titles.addView(text(h.key, 13, TONE[3][1]));
         Apk n = newest.get(h.apks.get(0).pkg);
-        titles.addView(text(h.apks.size() + " files" + (mode == 0 && n != null ? ", newest " + Ui.ver(n.ver) : ""), 13.5f, Ui.PRI));
-        head.addView(titles, lp(0, -2, 1, 8, 0, 4, 0));
-        if (!old.isEmpty()) head.addView(Ui.button(this, R.drawable.ic_trash, "Delete " + old.size() + " old", 3, v -> deleteOld(old)));
-        head.setBackground(Ui.ripple(Ui.shape(this, Ui.CARD2, 20, 0)));
-        head.setOnClickListener(v -> { if (!closed.remove(h.key)) closed.add(h.key); refresh(); });
-        frame.addView(head);
-        if (!shut) for (Apk k : h.apks) frame.addView(row(k));
-        LinearLayout outer = box(true);
-        outer.addView(frame, lp(-1, -2, 0, 12, 5, 12, 5));
-        return outer;
+        titles.addView(text(h.apks.size() + " files" + (mode == 0 && n != null ? ", newest " + Ui.ver(n.ver) : ""), 13.5f, Ui.INK));
+        content.addView(titles, lp(0, -2, 1, 8, 0, 4, 0));
+        if (!old.isEmpty()) content.addView(solid(R.drawable.ic_trash, "Delete " + old.size() + " old", TONE[2][1], v -> deleteOld(old)));
+        FrameLayout t = tile(3, 8, content);
+        t.setOnClickListener(v -> { if (!closed.remove(h.key)) closed.add(h.key); refresh(); });
+        LinearLayout wrap = box(true);
+        wrap.addView(t, lp(-1, -2, 0, 12, 8, 12, 4));
+        return wrap;
     }
 
     void update(App app, Apk old) {

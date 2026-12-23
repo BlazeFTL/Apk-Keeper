@@ -19,14 +19,14 @@ import java.util.function.IntFunction;
 /* The hub shows one tile per page; a tile opens this activity again with its page number. */
 public class SettingsActivity extends Activity {
     static final int LOOK = 0, BAR = 1, PROGRESS = 2, FOLDER = 3, UPDATE = 4, ABOUT = 5;
-    static final String[] TITLES = {"Look & feel", "Bottom bar", "Progress bar", "Backup folder", "Updates", "About"};
+    static final String[] TITLES = {"Look & feel", "Bottom bar", "Progress bar", "Backup folder", "Updates", "About", "Settings"};
     static final String[] SUBS = {"Theme accents", "Docked or floating, width", "Style, color, size and speed",
-        "Where APKs are saved", "Check the repo for new versions", "What this app does"};
+        "Where APKs are saved", "Check the repo for new versions", "What this app does", "Theme, bars, folder and updates"};
     static final int[] ICONS = {R.drawable.ic_auto, R.drawable.ic_layers, R.drawable.ic_refresh,
-        R.drawable.ic_folder, R.drawable.ic_download, R.drawable.ic_apk};
-    static final int[] TINT = {0xFFE2CDF4, 0xFFCFDDF6, 0xFFC7E9F2, 0xFFF5DDCB, 0xFFCFEFD9, 0xFFF4CCDD};
-    static final int[] DEEP = {0xFF4A148C, 0xFF0D3C8C, 0xFF07506E, 0xFF7A3408, 0xFF0F5C26, 0xFF880E4F};
-    static final int[] LOBES = {8, 4, 3, 9, 6, 5};
+        R.drawable.ic_folder, R.drawable.ic_download, R.drawable.ic_apk, R.drawable.ic_settings};
+    static final int[] TINT = {0xFFE2CDF4, 0xFFCFDDF6, 0xFFC7E9F2, 0xFFF5DDCB, 0xFFCFEFD9, 0xFFF4CCDD, 0xFFE6DCF8};
+    static final int[] DEEP = {0xFF4A148C, 0xFF0D3C8C, 0xFF07506E, 0xFF7A3408, 0xFF0F5C26, 0xFF880E4F, 0xFF4A148C};
+    static final int[] LOBES = {8, 4, 3, 9, 6, 5, 8};
 
     int which = -1;
     LinearLayout page, card;
@@ -151,19 +151,18 @@ public class SettingsActivity extends Activity {
     }
 
     void header() {
-        int color = which < 0 ? 0xFFE6DCF8 : TINT[which];
+        int i = which < 0 ? 6 : which;
+        int color = TINT[i];
         getWindow().setStatusBarColor(color);
         LinearLayout h = column();
         h.setPadding(dp(16), dp(10), dp(16), dp(20));
         h.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{color, Ui.BG}));
         h.addView(Ui.iconButton(this, R.drawable.ic_back, v -> finish()), dp(46), dp(46));
-        if (which >= 0) {
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(72), dp(72));
-            p.topMargin = dp(16);
-            h.addView(bubble(which, 72), p);
-        }
-        add(h, text(which < 0 ? "Settings" : TITLES[which], 32, Ui.INK), 6, 14);
-        if (which >= 0) add(h, text(SUBS[which], 15, Ui.SUB), 6, 4);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(72), dp(72));
+        p.topMargin = dp(16);
+        h.addView(bubble(i, 72), p);
+        add(h, text(TITLES[i], 32, Ui.INK), 6, 14);
+        add(h, text(SUBS[i], 15, Ui.SUB), 6, 4);
         add(page, h, 0, 0);
     }
 

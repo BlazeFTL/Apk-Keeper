@@ -131,7 +131,7 @@ class Ui {
         return l;
     }
 
-    static String ver(String v) { return v == null ? "?" : v.matches("(?i)v\\.?\\d.*") ? v : "v" + v; }
+    static String ver(String v) { return v == null ? "?" : v.matches("\\d.*") ? "v" + v : v; }
 
     /* Scalloped circle used for icon bubbles and tile decoration. */
     static class Blob extends Drawable {
