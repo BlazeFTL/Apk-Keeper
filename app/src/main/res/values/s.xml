@@ -1,0 +1,7 @@
+<resources><style name="T" parent="android:Theme.Material.Light.NoActionBar">
+<item name="android:colorAccent">#6750A4</item>
+<item name="android:statusBarColor">#FEF7FF</item>
+<item name="android:navigationBarColor">#FEF7FF</item>
+<item name="android:windowLightStatusBar">true</item>
+<item name="android:windowLightNavigationBar">true</item>
+</style></resources>

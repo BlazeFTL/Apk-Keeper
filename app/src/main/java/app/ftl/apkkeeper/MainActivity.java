@@ -1,8 +1,13 @@
 package app.ftl.apkkeeper;
 
+import android.animation.LayoutTransition;
 import android.app.*;
 import android.content.*;
 import android.content.pm.*;
+import android.content.res.ColorStateList;
+import android.graphics.*;
+import android.graphics.drawable.*;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.*;
 import android.os.storage.*;
@@ -16,26 +21,98 @@ import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntConsumer;
 import java.util.zip.*;
 
 public class MainActivity extends Activity {
     static class Apk { File f; String pkg = "?", ver = "?", label, hash; long code, size; boolean sel; }
     static class App { PackageInfo pi; String label; long code, best = -1; boolean sel; }
+    static class Head { String key, title; int n; Head(String k, String t, int c) { key = k; title = t; n = c; } }
+    static final int BG = 0xFFFEF7FF, CARD = 0xFFF3EDF7, SEL = 0xFFD9C8FA, PRI = 0xFF6750A4, INK = 0xFF1D1B20, SUB = 0xFF49454F;
 
-    List<Apk> apks = new ArrayList<>();
+    List<Apk> apks = new ArrayList<>(), shown = new ArrayList<>();
     List<App> apps = new ArrayList<>();
     final List<Object> rows = new ArrayList<>();
     final Map<String, Long> installed = new HashMap<>();
     final Map<String, Integer> copies = new HashMap<>();
+    final Set<String> closed = new HashSet<>();
+    final Map<String, Drawable> icons = new HashMap<>();
+    final ExecutorService iconPool = Executors.newFixedThreadPool(2);
     SharedPreferences prefs, cache;
-    TextView status;
+    TextView status, count, tabFiles, tabApps, groupChip, showChip, a1, a2;
     EditText search;
-    ProgressBar progress;
-    LinearLayout fileBar, appBar;
+    Wavy progress;
+    LinearLayout actions;
     BaseAdapter adapter;
-    int tab, mode;
-    boolean dupesOnly, busy, scanned, asked;
+    int tab, mode, filter;
+    boolean busy, scanned, asked;
     final String[] MODES = {"Package", "App name", "File name"};
+    final String[] SHOW = {"All", "Duplicates", "Older than installed", "Not installed", "Outside folder"};
+
+    class Wavy extends View {
+        float f = -1;
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Wavy() {
+            super(MainActivity.this);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(dp(4));
+            p.setStrokeCap(Paint.Cap.ROUND);
+        }
+        @Override protected void onDraw(Canvas c) {
+            long t = SystemClock.uptimeMillis();
+            float w = getWidth() - dp(24), y = getHeight() / 2f;
+            float from = f < 0 ? (t % 1400) / 1400f * w * 1.4f - w * .4f : 0, to = f < 0 ? from + w * .4f : w * f;
+            p.setColor(SEL);
+            c.drawLine(dp(12), y, dp(12) + w, y, p);
+            android.graphics.Path path = new android.graphics.Path();
+            for (float x = Math.max(0, from); x <= Math.min(w, to); x += 4) {
+                float yy = y + (float) Math.sin(x / dp(6) - t / 120.0) * dp(3);
+                if (path.isEmpty()) path.moveTo(dp(12) + x, yy); else path.lineTo(dp(12) + x, yy);
+            }
+            p.setColor(PRI);
+            c.drawPath(path, p);
+            postInvalidateOnAnimation();
+        }
+    }
+
+    int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
+
+    Drawable round(int color) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(22));
+        return new RippleDrawable(ColorStateList.valueOf(0x336750A4), g, null);
+    }
+
+    TextView text(String s, int size, int color) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        return t;
+    }
+
+    TextView pill(String s, int bg, int fg, View.OnClickListener c) {
+        TextView t = text(s, c == null ? 12 : 14, fg);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(c == null ? 10 : 16), dp(c == null ? 3 : 10), dp(c == null ? 10 : 16), dp(c == null ? 3 : 10));
+        t.setBackground(round(bg));
+        if (c != null) t.setOnClickListener(c);
+        return t;
+    }
+
+    void add(LinearLayout l, View v, int width, float weight) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(width, -2, weight);
+        p.setMargins(dp(4), dp(3), dp(4), dp(3));
+        l.addView(v, p);
+    }
+
+    void menu(View v, String[] items, IntConsumer pick) {
+        PopupMenu m = new PopupMenu(this, v);
+        for (int i = 0; i < items.length; i++) m.getMenu().add(0, i, i, items[i]);
+        m.setOnMenuItemClickListener(it -> { pick.accept(it.getItemId()); return true; });
+        m.show();
+    }
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
@@ -43,27 +120,49 @@ public class MainActivity extends Activity {
         cache = getSharedPreferences("c", 0);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout top = bar(root), opts = bar(root);
-        button(top, "APK files", v -> show(0));
-        button(top, "Installed", v -> show(1));
-        button(top, "Rescan", v -> scan());
-        button(opts, "Group: Package", v -> { mode = (mode + 1) % 3; ((Button) v).setText("Group: " + MODES[mode]); refresh(); });
-        button(opts, "Show: All", v -> { dupesOnly = !dupesOnly; ((Button) v).setText(dupesOnly ? "Show: Duplicates" : "Show: All"); refresh(); });
+        root.setBackgroundColor(BG);
+        root.setLayoutTransition(new LayoutTransition());
+        TextView title = text("APK Keeper", 28, INK);
+        title.setTypeface(null, Typeface.BOLD);
+        title.setPadding(dp(16), dp(14), 0, dp(6));
+        root.addView(title);
+        LinearLayout tabs = new LinearLayout(this), chips = new LinearLayout(this);
+        add(tabs, tabFiles = pill("APK files", CARD, INK, v -> show(0)), 0, 1);
+        add(tabs, tabApps = pill("Not backed up", CARD, INK, v -> show(1)), 0, 1);
+        root.addView(tabs);
+        add(chips, groupChip = pill("", CARD, INK, v -> menu(v, MODES, i -> { mode = i; refresh(); })), -2, 0);
+        add(chips, showChip = pill("", CARD, INK, v -> menu(v, SHOW, i -> { filter = i; refresh(); })), -2, 0);
+        add(chips, pill("Select all / none", CARD, INK, v -> selectAll()), -2, 0);
+        add(chips, pill("Auto-select old", CARD, INK, v -> autoSelect()), -2, 0);
+        add(chips, pill("Collapse / expand", CARD, INK, v -> {
+            if (closed.isEmpty()) { for (Object o : rows) if (o instanceof Head) closed.add(((Head) o).key); } else closed.clear();
+            refresh();
+        }), -2, 0);
+        add(chips, pill("Folder", CARD, INK, v -> pick(dir())), -2, 0);
+        add(chips, pill("Rescan", CARD, INK, v -> scan()), -2, 0);
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.addView(chips);
+        root.addView(scroll);
         search = new EditText(this);
-        search.setHint("Filter: name, package, version, path");
+        search.setHint("Search name, package, version, path");
         search.setSingleLine();
+        search.setBackground(round(CARD));
+        search.setPadding(dp(18), dp(10), dp(18), dp(10));
         search.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int c, int d) {}
             public void onTextChanged(CharSequence s, int a, int c, int d) {}
             public void afterTextChanged(Editable e) { refresh(); }
         });
-        root.addView(search);
-        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        root.addView(progress);
-        status = new TextView(this);
-        status.setPadding(24, 0, 24, 8);
+        add(root, search, -1, 0);
+        progress = new Wavy();
+        progress.setVisibility(View.GONE);
+        root.addView(progress, -1, dp(18));
+        status = text("", 12, SUB);
+        status.setPadding(dp(16), 0, dp(16), dp(4));
         root.addView(status);
         ListView list = new ListView(this);
+        list.setDivider(null);
         adapter = new BaseAdapter() {
             public int getCount() { return rows.size(); }
             public Object getItem(int i) { return rows.get(i); }
@@ -72,18 +171,17 @@ public class MainActivity extends Activity {
         };
         list.setAdapter(adapter);
         root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
-        fileBar = bar(root);
-        button(fileBar, "Auto-select", v -> autoSelect());
-        button(fileBar, "Delete", v -> delete());
-        button(fileBar, "Move", v -> move());
-        button(fileBar, "Folder", v -> pick(dir()));
-        appBar = bar(root);
-        button(appBar, "Select all", v -> { for (Object o : rows) if (o instanceof App) ((App) o).sel = true; adapter.notifyDataSetChanged(); });
-        button(appBar, "Back up", v -> backup(false));
-        button(appBar, "Swap", v -> backup(true));
-        button(appBar, "Folder", v -> pick(dir()));
-        appBar.setVisibility(View.GONE);
+        actions = new LinearLayout(this);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        actions.setPadding(dp(8), dp(6), dp(8), dp(6));
+        actions.setBackgroundColor(CARD);
+        add(actions, count = text("", 15, INK), 0, 1);
+        add(actions, a1 = pill("", PRI, Color.WHITE, v -> { if (tab == 0) move(); else backup(false); }), -2, 0);
+        add(actions, a2 = pill("", SEL, INK, v -> { if (tab == 0) delete(); else backup(true); }), -2, 0);
+        actions.setVisibility(View.GONE);
+        root.addView(actions);
         setContentView(root);
+        refresh();
     }
 
     @Override protected void onResume() {
@@ -99,22 +197,7 @@ public class MainActivity extends Activity {
         startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName())));
     }
 
-    LinearLayout bar(LinearLayout root) { LinearLayout l = new LinearLayout(this); root.addView(l); return l; }
-
-    void button(LinearLayout l, String text, View.OnClickListener c) {
-        Button x = new Button(this);
-        x.setText(text);
-        x.setAllCaps(false);
-        x.setOnClickListener(c);
-        l.addView(x, new LinearLayout.LayoutParams(0, -2, 1));
-    }
-
-    void show(int t) {
-        tab = t;
-        fileBar.setVisibility(t == 0 ? View.VISIBLE : View.GONE);
-        appBar.setVisibility(t == 1 ? View.VISIBLE : View.GONE);
-        refresh();
-    }
+    void show(int t) { tab = t; refresh(); }
 
     List<File> volumes() {
         List<File> r = new ArrayList<>();
@@ -126,8 +209,7 @@ public class MainActivity extends Activity {
     void say(String s, int done, int max) {
         runOnUiThread(() -> {
             status.setText(s);
-            progress.setIndeterminate(max == 0);
-            if (max > 0) { progress.setMax(max); progress.setProgress(done); }
+            progress.f = max == 0 ? -1 : (float) done / max;
         });
     }
 
@@ -155,6 +237,7 @@ public class MainActivity extends Activity {
         apks = new ArrayList<>();
         apps = new ArrayList<>();
         refresh();
+        progress.setVisibility(View.VISIBLE);
         say("Scanning...", 0, 0);
         new Thread(() -> {
             long start = System.currentTimeMillis();
@@ -203,10 +286,9 @@ public class MainActivity extends Activity {
                 for (Apk a : apks) if (a.hash != null) copies.merge(a.hash, 1, Integer::sum);
                 busy = false;
                 scanned = true;
-                progress.setIndeterminate(false);
-                progress.setProgress(progress.getMax());
+                progress.setVisibility(View.GONE);
                 refresh();
-                status.append(" Scan took " + secs + "s.");
+                status.append("\nScan took " + secs + "s.");
             });
         }).start();
     }
@@ -281,77 +363,178 @@ public class MainActivity extends Activity {
         return s.isEmpty() ? raw : s;
     }
 
+    boolean inside(File f) { return f.getPath().startsWith(dir().getPath() + "/"); }
+
     void refresh() {
         if (adapter == null) return;
         rows.clear();
+        shown.clear();
+        copies.clear();
         String q = search.getText().toString().toLowerCase(Locale.ROOT);
         if (tab == 0) {
+            for (Apk a : apks) if (a.hash != null) copies.merge(a.hash, 1, Integer::sum);
+            List<Apk> sorted = new ArrayList<>(apks);
+            sorted.sort((x, y) -> Long.compare(y.f.lastModified(), x.f.lastModified()));
+            Set<String> kept = new HashSet<>();
             Map<String, List<Apk>> groups = new TreeMap<>();
-            for (Apk a : apks) {
-                a.sel = a.sel && a.f.exists();
-                if ((a.f.getPath() + " " + a.pkg + " " + a.label + " " + a.ver).toLowerCase(Locale.ROOT).contains(q))
-                    groups.computeIfAbsent(group(a), k -> new ArrayList<>()).add(a);
+            for (Apk a : sorted) {
+                boolean in = inside(a.f);
+                Long i = installed.get(a.pkg);
+                /* Hide the one installed-version copy already in the folder. */
+                if (in && i != null && i == a.code && kept.add(a.pkg)) continue;
+                if (filter == 2 && (i == null || a.code >= i) || filter == 3 && i != null || filter == 4 && in) continue;
+                if (!(a.f.getPath() + " " + a.pkg + " " + a.label + " " + a.ver).toLowerCase(Locale.ROOT).contains(q)) continue;
+                groups.computeIfAbsent(group(a), k -> new ArrayList<>()).add(a);
             }
             groups.forEach((k, g) -> {
-                if (dupesOnly && g.size() < 2) return;
+                if (filter == 1 && g.size() < 2) return;
                 g.sort((x, y) -> Long.compare(y.code, x.code));
-                rows.add(k + " (" + g.size() + ")");
-                rows.addAll(g);
+                shown.addAll(g);
+                if (g.size() > 1) rows.add(new Head(k, g.get(0).label, g.size()));
+                if (g.size() == 1 || !closed.contains(k)) rows.addAll(g);
             });
-            status.setText(apks.size() + " APK files.");
         } else {
-            for (App x : apps)
+            for (App x : apps) {
+                x.best = -1;
+                for (Apk a : apks) if (a.pkg.equals(x.pi.packageName) && inside(a.f)) x.best = Math.max(x.best, a.code);
                 if (x.best < x.code && (x.label + " " + x.pi.packageName).toLowerCase(Locale.ROOT).contains(q)) rows.add(x);
-            status.setText(rows.size() + " apps need backup.");
+                else x.sel = false;
+            }
         }
+        tabFiles.setBackground(round(tab == 0 ? PRI : CARD));
+        tabFiles.setTextColor(tab == 0 ? Color.WHITE : INK);
+        tabApps.setBackground(round(tab == 1 ? PRI : CARD));
+        tabApps.setTextColor(tab == 1 ? Color.WHITE : INK);
+        groupChip.setText("Group: " + MODES[mode] + " ▾");
+        showChip.setText("Show: " + SHOW[filter] + " ▾");
+        groupChip.setVisibility(tab == 0 ? View.VISIBLE : View.GONE);
+        showChip.setVisibility(tab == 0 ? View.VISIBLE : View.GONE);
+        status.setText((tab == 0 ? shown.size() + " of " + apks.size() + " APKs shown" : rows.size() + " apps need backup") + "\nFolder: " + dir());
         adapter.notifyDataSetChanged();
+        bottom();
+    }
+
+    void bottom() {
+        int n = tab == 0 ? picked().size() : pickedApps().size();
+        count.setText(n + " selected");
+        a1.setText(tab == 0 ? "Move to folder" : "Back up");
+        a2.setText(tab == 0 ? "Delete" : "Swap");
+        actions.setVisibility(n > 0 && !busy ? View.VISIBLE : View.GONE);
     }
 
     View row(Object o) {
-        if (o instanceof String) {
-            TextView t = new TextView(this);
-            t.setText((String) o);
-            t.setTextSize(16);
-            t.setTypeface(null, android.graphics.Typeface.BOLD);
-            t.setPadding(24, 28, 24, 8);
+        if (o instanceof Head) {
+            Head h = (Head) o;
+            TextView t = text((closed.contains(h.key) ? "▸  " : "▾  ") + h.title + "  (" + h.n + ")", 16, PRI);
+            t.setTypeface(null, Typeface.BOLD);
+            t.setPadding(dp(18), dp(14), dp(18), dp(8));
+            t.setOnClickListener(v -> { if (!closed.remove(h.key)) closed.add(h.key); refresh(); });
             return t;
         }
-        CheckBox c = new CheckBox(this);
-        c.setPadding(16, 12, 16, 12);
-        if (o instanceof Apk) {
-            Apk a = (Apk) o;
+        Apk a = o instanceof Apk ? (Apk) o : null;
+        App x = a == null ? (App) o : null;
+        boolean on = a != null ? a.sel : x.sel;
+        LinearLayout card = new LinearLayout(this), col = new LinearLayout(this), pills = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(12), dp(12), dp(6), dp(12));
+        card.setBackground(round(on ? SEL : CARD));
+        ImageView icon = new ImageView(this);
+        card.addView(icon, dp(44), dp(44));
+        TextView name = text(a != null ? a.label : x.label, 16, INK);
+        name.setTypeface(null, Typeface.BOLD);
+        col.addView(name);
+        if (a != null) {
+            col.addView(text(a.f.getName(), 13, INK));
+            col.addView(text("v" + a.ver + " (" + a.code + ")  " + android.text.format.Formatter.formatShortFileSize(this, a.size), 12, SUB));
             Long i = installed.get(a.pkg);
-            String tag = i == null ? "Not installed" : a.code < i ? "Older than installed" : a.code > i ? "Newer than installed" : "Same as installed";
-            if (a.hash != null && copies.getOrDefault(a.hash, 0) > 1) tag += ", IDENTICAL COPY";
-            c.setText(a.f.getName() + "\n" + a.label + " / " + a.pkg + "\nv" + a.ver + " (" + a.code + "), " + android.text.format.Formatter.formatShortFileSize(this, a.size) + "\n" + tag + "\n" + a.f.getParent());
-            c.setChecked(a.sel);
-            c.setOnCheckedChangeListener((v, on) -> a.sel = on);
+            if (i == null) add(pills, pill("Not installed", 0xFFE6E0E9, INK, null), -2, 0);
+            else if (a.code < i) add(pills, pill("Older", 0xFFFFDAD6, 0xFF8C1D18, null), -2, 0);
+            else if (a.code > i) add(pills, pill("Newer", 0xFFD3E3FD, 0xFF0842A0, null), -2, 0);
+            else add(pills, pill("Installed", 0xFFC4EED0, 0xFF0F5223, null), -2, 0);
+            if (a.hash != null && copies.getOrDefault(a.hash, 0) > 1) add(pills, pill("Identical", 0xFFFFD8E4, 0xFF633B48, null), -2, 0);
+            add(pills, pill(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(new Date(a.f.lastModified())), 0xFFFFFFFF, SUB, null), -2, 0);
+            col.addView(pills);
+            col.addView(text(a.f.getParent(), 11, SUB));
+            boolean has = installed.containsKey(a.pkg);
+            icon(icon, has ? a.pkg : a.f.getPath(), a.pkg, has ? null : a.f);
         } else {
-            App x = (App) o;
-            c.setText(x.label + "\n" + x.pi.packageName + "\nInstalled v" + x.pi.versionName + " (" + x.code + ")\n" + (x.best < 0 ? "No backup" : "Backup is older (" + x.best + ")"));
-            c.setChecked(x.sel);
-            c.setOnCheckedChangeListener((v, on) -> x.sel = on);
+            col.addView(text(x.pi.packageName + "\nv" + x.pi.versionName + " (" + x.code + ")", 12, SUB));
+            add(pills, pill(x.best < 0 ? "Not in folder" : "Folder copy is older", 0xFFFFDAD6, 0xFF8C1D18, null), -2, 0);
+            col.addView(pills);
+            icon(icon, x.pi.packageName, x.pi.packageName, null);
         }
-        return c;
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+        p.leftMargin = dp(12);
+        card.addView(col, p);
+        CheckBox box = new CheckBox(this);
+        box.setChecked(on);
+        box.setClickable(false);
+        box.setFocusable(false);
+        card.addView(box);
+        card.setOnClickListener(v -> {
+            boolean now = !box.isChecked();
+            if (a != null) a.sel = now; else x.sel = now;
+            box.setChecked(now);
+            card.setBackground(round(now ? SEL : CARD));
+            bottom();
+        });
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.setPadding(dp(10), dp(4), dp(10), dp(4));
+        wrap.addView(card);
+        return wrap;
     }
 
-    /* Ticks only older versions and byte-identical extras, per package. */
+    void icon(ImageView v, String key, String pkg, File f) {
+        v.setTag(key);
+        Drawable d = icons.get(key);
+        if (d != null) { v.setImageDrawable(d); return; }
+        v.setImageResource(android.R.drawable.sym_def_app_icon);
+        iconPool.execute(() -> {
+            try {
+                PackageManager pm = getPackageManager();
+                Drawable r;
+                if (f != null && f.getName().endsWith(".apk")) {
+                    ApplicationInfo ai = pm.getPackageArchiveInfo(f.getPath(), 0).applicationInfo;
+                    ai.sourceDir = ai.publicSourceDir = f.getPath();
+                    r = ai.loadIcon(pm);
+                } else r = pm.getApplicationIcon(pkg);
+                runOnUiThread(() -> { icons.put(key, r); if (key.equals(v.getTag())) v.setImageDrawable(r); });
+            } catch (Exception ignored) {}
+        });
+    }
+
+    void selectAll() {
+        boolean on = tab == 0 ? picked().size() < shown.size() : pickedApps().size() < rows.size();
+        if (tab == 0) for (Apk a : shown) a.sel = on;
+        else for (Object o : rows) ((App) o).sel = on;
+        refresh();
+    }
+
+    /* Ticks only older versions and byte-identical extras, per package. Folder copies are kept first. */
     void autoSelect() {
+        if (tab != 0) { show(0); }
         Map<String, Long> max = new HashMap<>();
         for (Apk a : apks) max.merge(a.pkg, a.code, Math::max);
         Set<String> seen = new HashSet<>();
         List<Apk> sorted = new ArrayList<>(apks);
-        sorted.sort((x, y) -> Long.compare(y.f.lastModified(), x.f.lastModified()));
+        sorted.sort((x, y) -> inside(x.f) != inside(y.f) ? (inside(x.f) ? -1 : 1) : Long.compare(y.f.lastModified(), x.f.lastModified()));
         for (Apk a : sorted) {
             boolean extra = a.hash != null && !seen.add(a.hash);
             a.sel = !a.pkg.equals("?") && (a.code < max.get(a.pkg) || extra);
         }
-        adapter.notifyDataSetChanged();
+        refresh();
     }
 
     List<Apk> picked() {
         List<Apk> r = new ArrayList<>();
-        for (Object o : rows) if (o instanceof Apk && ((Apk) o).sel) r.add((Apk) o);
+        for (Apk a : shown) if (a.sel) r.add(a);
+        return r;
+    }
+
+    List<App> pickedApps() {
+        List<App> r = new ArrayList<>();
+        for (Object o : rows) if (o instanceof App && ((App) o).sel) r.add((App) o);
         return r;
     }
 
@@ -362,16 +545,25 @@ public class MainActivity extends Activity {
 
     interface Job { void run() throws Exception; }
 
+    /* Jobs update the list in place, so no rescan is needed. */
     void work(List<Job> jobs) {
         busy = true;
+        progress.setVisibility(View.VISIBLE);
+        bottom();
         new Thread(() -> {
             int fail = 0, n = 0;
             for (Job j : jobs) {
-                say("Working " + (++n) + "/" + jobs.size(), n, jobs.size());
+                say("Working " + (n + 1) + "/" + jobs.size(), ++n, jobs.size());
                 try { j.run(); } catch (Exception e) { fail++; }
             }
             String msg = (jobs.size() - fail) + " done, " + fail + " failed";
-            runOnUiThread(() -> { Toast.makeText(this, msg, Toast.LENGTH_LONG).show(); busy = false; scan(); });
+            runOnUiThread(() -> {
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+                busy = false;
+                progress.setVisibility(View.GONE);
+                for (App x : apps) x.sel = false;
+                refresh();
+            });
         }).start();
     }
 
@@ -381,13 +573,22 @@ public class MainActivity extends Activity {
         return s.toString();
     }
 
+    void seen(File... files) {
+        for (File f : files) MediaScannerConnection.scanFile(this, new String[]{f.getPath()}, null, null);
+    }
+
+    void remove(Apk a) throws IOException {
+        Files.delete(a.f.toPath());
+        seen(a.f);
+        runOnUiThread(() -> apks.remove(a));
+    }
+
     void delete() {
         List<File> files = new ArrayList<>();
-        for (Apk a : picked()) files.add(a.f);
-        if (busy || files.isEmpty()) return;
         List<Job> jobs = new ArrayList<>();
-        for (File f : files) jobs.add(() -> Files.delete(f.toPath()));
-        confirm("Permanently delete " + files.size() + " files?", names(files), () -> work(jobs));
+        for (Apk a : picked()) { files.add(a.f); jobs.add(() -> remove(a)); }
+        if (busy || jobs.isEmpty()) return;
+        confirm("Permanently delete " + jobs.size() + " files?", names(files), () -> work(jobs));
     }
 
     File dir() { return new File(prefs.getString("dir", Environment.getExternalStorageDirectory() + "/ApkKeeper")); }
@@ -401,16 +602,23 @@ public class MainActivity extends Activity {
     void move() {
         File d = dir();
         List<Job> jobs = new ArrayList<>();
-        for (Apk a : picked()) if (!d.equals(a.f.getParentFile()))
-            jobs.add(() -> { Files.createDirectories(d.toPath()); Files.move(a.f.toPath(), free(d, a.f.getName()).toPath()); });
-        if (busy || jobs.isEmpty()) return;
+        for (Apk a : picked()) if (!inside(a.f)) jobs.add(() -> {
+            Files.createDirectories(d.toPath());
+            File from = a.f, to = free(d, from.getName());
+            Files.move(from.toPath(), to.toPath());
+            to.setLastModified(System.currentTimeMillis());
+            seen(from, to);
+            runOnUiThread(() -> { a.f = to; a.sel = false; });
+        });
+        if (busy) return;
+        if (jobs.isEmpty()) { Toast.makeText(this, "Already in the folder", Toast.LENGTH_SHORT).show(); return; }
         confirm("Move " + jobs.size() + " files?", "To " + d, () -> work(jobs));
     }
 
-    void save(App x, File d) throws IOException {
+    File save(App x, File d) throws IOException {
         ApplicationInfo ai = x.pi.applicationInfo;
         String[] splits = ai.splitSourceDirs;
-        String name = (x.label + "_" + x.pi.versionName + "_" + x.code + "_" + x.pi.packageName).replaceAll("[\\\\/:*?\"<>|]", "-");
+        String name = (x.label + "_" + x.pi.versionName).replaceAll("[\\\\/:*?\"<>|]", "-");
         Files.createDirectories(d.toPath());
         File out = free(d, name + (splits == null ? ".apk" : ".apks"));
         File part = new File(out.getPath() + ".part");
@@ -426,19 +634,22 @@ public class MainActivity extends Activity {
             }
         }
         if (!part.renameTo(out)) throw new IOException("rename failed");
+        seen(out);
+        return out;
     }
 
     void backup(boolean swap) {
         File d = dir();
         List<Job> jobs = new ArrayList<>();
         List<File> old = new ArrayList<>();
-        for (Object o : rows) {
-            if (!(o instanceof App) || !((App) o).sel) continue;
-            App x = (App) o;
-            List<File> mine = new ArrayList<>();
-            if (swap) for (Apk a : apks) if (a.pkg.equals(x.pi.packageName) && a.code < x.code) mine.add(a.f);
-            old.addAll(mine);
-            jobs.add(() -> { save(x, d); for (File f : mine) Files.delete(f.toPath()); });
+        for (App x : pickedApps()) {
+            List<Apk> mine = new ArrayList<>();
+            if (swap) for (Apk a : apks) if (a.pkg.equals(x.pi.packageName) && a.code < x.code) { mine.add(a); old.add(a.f); }
+            jobs.add(() -> {
+                Apk n = parse(save(x, d));
+                runOnUiThread(() -> apks.add(n));
+                for (Apk a : mine) remove(a);
+            });
         }
         if (busy || jobs.isEmpty()) return;
         String msg = "Save to " + d + (old.isEmpty() ? "" : "\n\nThese older files will be permanently deleted:\n\n" + names(old));
@@ -454,8 +665,8 @@ public class MainActivity extends Activity {
             if (l != null) { Arrays.sort(l); subs.addAll(Arrays.asList(l)); }
         }
         List<String> items = new ArrayList<>();
-        if (d != null) items.add("..");
-        for (File f : subs) items.add(d == null ? f.getPath() : f.getName());
+        if (d != null) items.add("⬆  Up");
+        for (File f : subs) items.add("📁  " + (d == null ? f.getPath() : f.getName()));
         AlertDialog.Builder b = new AlertDialog.Builder(this)
             .setTitle(d == null ? "Storage" : d.getPath())
             .setItems(items.toArray(new String[0]), (x, i) -> {
@@ -464,10 +675,13 @@ public class MainActivity extends Activity {
                 else pick(subs.get(i - 1));
             })
             .setNegativeButton("Cancel", null);
-        if (d != null) {
-            b.setPositiveButton("Use this", (x, w) -> prefs.edit().putString("dir", d.getPath()).apply());
-            b.setNeutralButton("New \"ApkKeeper\" here", (x, w) -> prefs.edit().putString("dir", new File(d, "ApkKeeper").getPath()).apply());
-        }
+        if (d != null) b.setPositiveButton("Use this folder", (x, w) -> {
+            prefs.edit().putString("dir", d.getPath()).apply();
+            /* Show what can be moved in. */
+            tab = 0;
+            filter = 4;
+            refresh();
+        });
         b.show();
     }
 }
