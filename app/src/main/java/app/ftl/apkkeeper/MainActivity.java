@@ -633,17 +633,24 @@ public class MainActivity extends Activity {
     }
 
     /* Offers to delete the other files of the same package. Older ones start ticked. */
-    void cleanup(Apk keep) {
-        List<Apk> others = new ArrayList<>();
-        if (!keep.pkg.equals("?")) for (Apk a : apks) if (a != keep && a.pkg.equals(keep.pkg)) others.add(a);
+    void cleanup(Apk keep) { cleanup(Collections.singletonList(keep)); }
+
+    void cleanup(List<Apk> keeps) {
+        List<Apk> others = new ArrayList<>(), best = new ArrayList<>();
+        for (Apk a : apks) {
+            if (a.pkg.equals("?") || keeps.contains(a)) continue;
+            Apk keep = null;
+            for (Apk k : keeps) if (k.pkg.equals(a.pkg) && (keep == null || rank(k, keep) > 0)) keep = k;
+            if (keep != null) { others.add(a); best.add(keep); }
+        }
         if (others.isEmpty()) return;
         String[] items = new String[others.size()];
         boolean[] on = new boolean[items.length];
         for (int i = 0; i < items.length; i++) {
-            Apk a = others.get(i);
+            Apk a = others.get(i), keep = best.get(i);
             int c = cmp(a.ver, a.code, keep.ver, keep.code);
             on[i] = c < 0 || c == 0 && a.size == keep.size;
-            items[i] = a.ver + ", " + android.text.format.Formatter.formatShortFileSize(this, a.size) + "\n" + shortPath(a.f);
+            items[i] = a.label + " " + a.ver + ", " + android.text.format.Formatter.formatShortFileSize(this, a.size) + "\n" + shortPath(a.f);
         }
         new AlertDialog.Builder(this).setTitle("Permanently delete other copies?")
             .setMultiChoiceItems(items, on, (dlg, i, checked) -> on[i] = checked)
@@ -716,7 +723,9 @@ public class MainActivity extends Activity {
     interface Job { void run() throws Exception; }
 
     /* Jobs update the list in place, so no rescan is needed. */
-    void work(List<Job> jobs) {
+    void work(List<Job> jobs) { work(jobs, null); }
+
+    void work(List<Job> jobs, Runnable then) {
         busy = true;
         progress.setVisibility(View.VISIBLE);
         bottom();
@@ -733,6 +742,7 @@ public class MainActivity extends Activity {
                 progress.setVisibility(View.GONE);
                 for (App x : apps) x.sel = false;
                 refresh();
+                if (then != null) then.run();
             });
         }).start();
     }
@@ -772,10 +782,14 @@ public class MainActivity extends Activity {
     void move() {
         File d = dir();
         List<Job> jobs = new ArrayList<>();
-        for (Apk a : picked()) if (!inside(a.f)) jobs.add(() -> shift(a, d));
+        List<Apk> moving = new ArrayList<>();
+        for (Apk a : picked()) if (!inside(a.f)) { moving.add(a); jobs.add(() -> shift(a, d)); }
         if (busy) return;
         if (jobs.isEmpty()) { Toast.makeText(this, "Already in the folder", Toast.LENGTH_SHORT).show(); return; }
-        confirm("Move " + jobs.size() + " files?", "To " + d, () -> work(jobs));
+        confirm("Move " + jobs.size() + " files?", "To " + d, () -> work(jobs, () -> {
+            moving.removeIf(a -> !inside(a.f));
+            cleanup(moving);
+        }));
     }
 
     File save(App x, File d) throws IOException {
