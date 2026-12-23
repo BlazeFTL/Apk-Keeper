@@ -28,7 +28,7 @@ import java.util.zip.*;
 public class MainActivity extends Activity {
     static class Apk { File f; String pkg = "?", ver = "?", label, hash; long code, size; boolean sel; }
     static class App { PackageInfo pi; String label; long code, best = -1; boolean sel; }
-    static class Head { String key, title; int n; Head(String k, String t, int c) { key = k; title = t; n = c; } }
+    static class Head { String key, title; List<Apk> apks; Head(String k, String t, List<Apk> g) { key = k; title = t; apks = g; } }
     static final int BG = 0xFFFEF7FF, CARD = 0xFFF3EDF7, SEL = 0xFFD9C8FA, PRI = 0xFF6750A4, INK = 0xFF1D1B20, SUB = 0xFF49454F;
 
     List<Apk> apks = new ArrayList<>(), shown = new ArrayList<>();
@@ -383,10 +383,10 @@ public class MainActivity extends Activity {
             for (Apk a : apks) perPkg.merge(a.pkg, 1, Integer::sum);
             Map<String, List<Apk>> groups = new HashMap<>();
             for (Apk a : apks) {
-                boolean in = inside(a.f), sub = in && !a.f.getParentFile().equals(dir());
+                boolean in = inside(a.f);
                 Integer s = vs(a);
-                /* Hide a sole copy that is done: installed version in the folder, or sorted and not installed. */
-                if (perPkg.get(a.pkg) == 1 && (in && s != null && s == 0 || sub && s == null)) continue;
+                /* Hide a sole copy already in the folder or a subfolder, unless the installed version is newer. */
+                if (perPkg.get(a.pkg) == 1 && in && (s == null || s >= 0)) continue;
                 if (filter == 2 && (s == null || s >= 0) || filter == 3 && s != null || filter == 4 && in) continue;
                 if (!(a.f.getPath() + " " + a.pkg + " " + a.label + " " + a.ver).toLowerCase(Locale.ROOT).contains(q)) continue;
                 groups.computeIfAbsent(group(a), k -> new ArrayList<>()).add(a);
@@ -399,10 +399,9 @@ public class MainActivity extends Activity {
                 if (filter == 1 && g.size() < 2) continue;
                 shown.addAll(g);
                 if (g.size() > 1) {
-                    rows.add(new Head(k, g.get(0).label, g.size()));
+                    rows.add(new Head(k, g.get(0).label, g));
                     grouped.addAll(g);
-                }
-                if (g.size() == 1 || !closed.contains(k)) rows.addAll(g);
+                } else rows.addAll(g);
             }
         } else {
             for (App x : apps) {
@@ -502,15 +501,24 @@ public class MainActivity extends Activity {
     View row(Object o) {
         if (o instanceof Head) {
             Head h = (Head) o;
-            TextView t = text((closed.contains(h.key) ? "▸  " : "▾  ") + h.title + "  (" + h.n + " files)" + (mode == 0 ? "\n" + h.key : ""), 15, PRI);
+            TextView t = text((closed.contains(h.key) ? "▸  " : "▾  ") + h.title + "  (" + h.apks.size() + " files)" + (mode == 0 ? "\n" + h.key : ""), 15, PRI);
             t.setTypeface(null, Typeface.BOLD);
             t.setPadding(dp(16), dp(10), dp(16), dp(10));
             t.setBackground(round(0xFFE8DEF8));
             t.setOnClickListener(v -> { if (!closed.remove(h.key)) closed.add(h.key); refresh(); });
-            FrameLayout head = new FrameLayout(this);
-            head.setPadding(dp(10), dp(12), dp(10), 0);
-            head.addView(t);
-            return head;
+            LinearLayout frame = new LinearLayout(this);
+            frame.setOrientation(LinearLayout.VERTICAL);
+            GradientDrawable edge = new GradientDrawable();
+            edge.setStroke(dp(2), PRI);
+            edge.setCornerRadius(dp(30));
+            frame.setBackground(edge);
+            frame.setPadding(dp(8), dp(8), dp(8), dp(8));
+            frame.addView(t);
+            if (!closed.contains(h.key)) for (Apk k : h.apks) frame.addView(row(k));
+            FrameLayout outer = new FrameLayout(this);
+            outer.setPadding(dp(10), dp(8), dp(10), dp(8));
+            outer.addView(frame);
+            return outer;
         }
         Apk a = o instanceof Apk ? (Apk) o : null;
         App x = a == null ? (App) o : null;
@@ -575,15 +583,8 @@ public class MainActivity extends Activity {
         });
         LinearLayout wrap = new LinearLayout(this);
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1);
-        cp.setMargins(0, dp(4), dp(10), dp(4));
-        if (child) {
-            View rail = new View(this);
-            rail.setBackgroundColor(PRI);
-            LinearLayout.LayoutParams r = new LinearLayout.LayoutParams(dp(3), -1);
-            r.leftMargin = dp(18);
-            r.rightMargin = dp(8);
-            wrap.addView(rail, r);
-        } else cp.leftMargin = dp(10);
+        if (child) cp.topMargin = dp(8);
+        else cp.setMargins(dp(10), dp(4), dp(10), dp(4));
         wrap.addView(card, cp);
         return wrap;
     }
