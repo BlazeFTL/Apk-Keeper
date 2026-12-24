@@ -102,7 +102,7 @@ class Ui {
             Drawable i = c.getDrawable(icon).mutate();
             i.setTint(fg);
             i.setBounds(0, 0, dp(c, 19), dp(c, 19));
-            s.setSpan(new android.text.style.ImageSpan(i, android.text.style.ImageSpan.ALIGN_CENTER), 0, 1, 0);
+            s.setSpan(new CenterIcon(i), 0, 1, 0);
             t.setText(s);
         }
         t.setOnClickListener(l);
@@ -110,12 +110,27 @@ class Ui {
     }
 
     static TextView badge(Context c, int icon, String label, int color) {
-        TextView t = text(c, label, 12.5f, color, true);
+        TextView t = text(c, label, 13, WHITE, true);
         t.setGravity(Gravity.CENTER_VERTICAL);
-        t.setPadding(dp(c, 8), dp(c, 3), dp(c, 9), dp(c, 3));
-        t.setBackground(shape(c, alpha(color, 0x22), 14, 0));
-        drawable(t, icon, color, 15);
+        t.setPadding(dp(c, 10), dp(c, 5), dp(c, 12), dp(c, 5));
+        t.setBackground(shape(c, color, 16, 0));
+        drawable(t, icon, WHITE, 15);
         return t;
+    }
+
+    static class CenterIcon extends android.text.style.ImageSpan {
+        CenterIcon(Drawable d) { super(d); }
+        @Override public int getSize(Paint p, CharSequence s, int start, int end, Paint.FontMetricsInt fm) {
+            return getDrawable().getBounds().width();
+        }
+        @Override public void draw(Canvas c, CharSequence s, int start, int end, float x, int top, int y, int bottom, Paint p) {
+            Paint.FontMetricsInt f = p.getFontMetricsInt();
+            Drawable d = getDrawable();
+            c.save();
+            c.translate(x, y + (f.ascent + f.descent - d.getBounds().height()) / 2f);
+            d.draw(c);
+            c.restore();
+        }
     }
 
     static LinearLayout segments(Context c, String[] labels, int selected, IntConsumer pick) {
