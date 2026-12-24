@@ -682,6 +682,31 @@ public class MainActivity extends Activity {
         return Ui.ripple(g);
     }
 
+    /* One slice of the box around a group. The slices of its rows join into one outline. */
+    Drawable frame(boolean top, boolean bottom) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        return new Drawable() {
+            @Override public void draw(Canvas c) {
+                Rect b = getBounds();
+                float r = dp(28), w = dp(2), side = dp(6) + w / 2;
+                RectF f = new RectF(side, top ? dp(8) + w / 2 : -2 * r, b.width() - side, bottom ? b.height() - w / 2 : b.height() + 2 * r);
+                c.save();
+                c.clipRect(b);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(Ui.alpha(Ui.PRI, 0x14));
+                c.drawRoundRect(f, r, r, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(w);
+                p.setColor(Ui.alpha(Ui.PRI, 0x80));
+                c.drawRoundRect(f, r, r, p);
+                c.restore();
+            }
+            @Override public void setAlpha(int a) {}
+            @Override public void setColorFilter(ColorFilter cf) {}
+            @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+        };
+    }
+
     TextView soft(int icon, String label, int color, View.OnClickListener c) {
         TextView t = Ui.button(this, 0, label, 2, c);
         t.setMinHeight(dp(38));
@@ -770,7 +795,8 @@ public class MainActivity extends Activity {
             bottom();
         });
         LinearLayout wrap = box(true);
-        wrap.setPadding(dp(12), dp(child ? 2 : 8), dp(12), 0);
+        if (child) wrap.setBackground(frame(false, last));
+        wrap.setPadding(dp(12), dp(child ? 2 : 8), dp(12), child && last ? dp(6) : 0);
         wrap.addView(card, -1, -2);
         return wrap;
     }
@@ -798,7 +824,8 @@ public class MainActivity extends Activity {
             if (!closed.remove(h.key)) closed.add(h.key);
             refresh();
         });
-        wrap.setPadding(dp(12), dp(8), dp(12), 0);
+        wrap.setBackground(frame(true, !open));
+        wrap.setPadding(dp(12), dp(14), dp(12), open ? 0 : dp(6));
         wrap.addView(row, -1, -2);
         return wrap;
     }
