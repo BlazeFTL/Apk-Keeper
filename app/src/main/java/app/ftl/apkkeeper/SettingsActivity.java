@@ -20,7 +20,7 @@ import java.util.function.IntFunction;
 public class SettingsActivity extends Activity {
     static final int LOOK = 0, BAR = 1, PROGRESS = 2, FOLDER = 3, UPDATE = 4, ABOUT = 5;
     static final String[] TITLES = {"Look & feel", "Bottom bar", "Progress bar", "Backup folder", "Updates", "About", "Settings"};
-    static final String[] SUBS = {"Theme accents", "Docked or floating, width", "Style, color, size and speed",
+    static final String[] SUBS = {"Theme accents", "Docked or floating, width, height", "Style, color, size and speed",
         "Where APKs are saved", "Check the repo for new versions", "What this app does", "Theme, bars, folder and updates"};
     static final int[] ICONS = {R.drawable.ic_auto, R.drawable.ic_layers, R.drawable.ic_refresh,
         R.drawable.ic_folder, R.drawable.ic_download, R.drawable.ic_apk, R.drawable.ic_settings};
@@ -186,6 +186,8 @@ public class SettingsActivity extends Activity {
                 group("Width");
                 slider("barw", 50, 96, 80, v -> "Bar width: " + v + "%", () -> {});
             }
+            group("Height");
+            slider("barh", 52, 88, 66, v -> "Bar height: " + v + " dp", () -> {});
         } else if (which == PROGRESS) {
             group("Preview");
             add(card, new Progress(this), -12, 0);

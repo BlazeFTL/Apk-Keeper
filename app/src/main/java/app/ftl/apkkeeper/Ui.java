@@ -106,16 +106,20 @@ class Ui {
         Drawable d = kind == 0 ? gradient(c, PRI, SEC, 26)
             : shape(c, kind == 1 ? alpha(PRI, 0x2B) : kind == 3 ? 0xFFFFD9D5 : CARD2, 26, 0);
         t.setBackground(ripple(d));
-        if (icon != 0) {
-            android.text.SpannableString s = new android.text.SpannableString("   " + label);
-            Drawable i = c.getDrawable(icon).mutate();
-            i.setTint(fg);
-            i.setBounds(0, 0, dp(c, 17), dp(c, 17));
-            s.setSpan(new CenterIcon(i), 0, 1, 0);
-            t.setText(s);
-        }
+        if (icon != 0) label(t, icon, label, fg);
         t.setOnClickListener(l);
         return t;
+    }
+
+    /* Icon and text stay together in the middle, however wide the button is. */
+    static void label(TextView t, int icon, String label, int color) {
+        Context c = t.getContext();
+        android.text.SpannableString s = new android.text.SpannableString("   " + label);
+        Drawable i = c.getDrawable(icon).mutate();
+        i.setTint(color);
+        i.setBounds(0, 0, dp(c, 17), dp(c, 17));
+        s.setSpan(new CenterIcon(i), 0, 1, 0);
+        t.setText(s);
     }
 
     static TextView badge(Context c, int icon, String label, int color) {

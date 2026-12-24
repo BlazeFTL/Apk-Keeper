@@ -16,6 +16,11 @@ class Sheet extends Dialog {
     private final boolean neat;
     private final List<TextView> buttons = new ArrayList<>();
 
+    /* Runs after a check box is toggled. */
+    Runnable ticked;
+
+    TextView lastButton() { return buttons.get(buttons.size() - 1); }
+
     Sheet(Context c, int icon, String title) {
         super(c, android.R.style.Theme_Material_Light_Dialog);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -112,7 +117,10 @@ class Sheet extends Dialog {
         box.setFocusable(false);
         box.setButtonTintList(ColorStateList.valueOf(Ui.PAL[tone % Ui.PAL.length][1]));
         card.addView(box);
-        card.setOnClickListener(v -> box.setChecked(on[k] = !on[k]));
+        card.setOnClickListener(v -> {
+            box.setChecked(on[k] = !on[k]);
+            if (ticked != null) ticked.run();
+        });
         return this;
     }
 

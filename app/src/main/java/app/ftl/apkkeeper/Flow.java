@@ -6,16 +6,19 @@ import android.view.ViewGroup;
 
 /* Left to right layout that wraps to new lines. */
 class Flow extends ViewGroup {
+    /* Gaps in dp. */
+    int gapX = 6, gapY = 6;
+
     Flow(Context c) { super(c); }
 
     private int arrange(int width, boolean place) {
-        int gap = Ui.dp(getContext(), 6), x = 0, y = 0, high = 0;
+        int gx = Ui.dp(getContext(), gapX), gy = Ui.dp(getContext(), gapY), x = 0, y = 0, high = 0;
         for (int i = 0; i < getChildCount(); i++) {
             View v = getChildAt(i);
             int w = v.getMeasuredWidth(), h = v.getMeasuredHeight();
-            if (x > 0 && x + w > width) { x = 0; y += high + gap; high = 0; }
+            if (x > 0 && x + w > width) { x = 0; y += high + gy; high = 0; }
             if (place) v.layout(x, y, x + w, y + h);
-            x += w + gap;
+            x += w + gx;
             high = Math.max(high, h);
         }
         return y + high;
