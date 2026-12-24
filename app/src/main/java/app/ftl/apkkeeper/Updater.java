@@ -1,7 +1,6 @@
 package app.ftl.apkkeeper;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.job.JobInfo;
 import android.app.job.JobScheduler;
 import android.content.*;
@@ -63,12 +62,12 @@ class Updater {
 
     static void offer(Activity a, String tag, String url) {
         if (a.isFinishing() || a.isDestroyed()) return;
-        new AlertDialog.Builder(a).setTitle("Update available: " + tag)
-            .setMessage("You have version " + version(a) + ".")
-            .setPositiveButton("Download", (d, w) -> a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))))
-            .setNegativeButton("Later", null)
-            .setNeutralButton("Skip this version", (d, w) -> prefs(a).edit().putString("skip", tag).apply())
-            .show();
+        new Sheet(a, R.drawable.ic_download, "Update available: " + tag)
+            .message("You have version " + version(a) + ".")
+            .button("Download", Sheet.MAIN, () -> a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))))
+            .button("Later", Sheet.PLAIN, null)
+            .button("Skip this version", Sheet.PLAIN, () -> prefs(a).edit().putString("skip", tag).apply())
+            .open();
     }
 
     static void check(Activity a, boolean manual, Runnable done) {

@@ -59,9 +59,9 @@ public class MainActivity extends Activity {
 
     /* {card background, text color}: green, blue, red, purple, peach */
     static final int[][] TONE = {{0xFFDDF2E0, 0xFF0F5C26}, {0xFFDCE7FB, 0xFF0D3C8C}, {0xFFFCE0DE, 0xFF8C1D18}, {0xFFEBDDF8, 0xFF4A148C}, {0xFFF8E2D0, 0xFF7A3408}};
-    static final int HEAD = 0xFFE6DCF8, BOX = 0xFFDCC9F3, CHILD = 0xFFF6F0FD;
+    static final int HEAD = 0xFFE6DCF8;
     static final int DEL = 0xFFB3261E, BACKUP = 0xFF1D4ED8, MOVE = 0xFF0F766E;
-    static final int[] LOBES = {8, 4, 3, 9, 6, 5};
+    final Map<Object, Integer> paint = new IdentityHashMap<>();
     final Set<Object> ends = new HashSet<>();
     final Map<Object, View> views = new IdentityHashMap<>();
     ListView listView;
@@ -95,11 +95,13 @@ public class MainActivity extends Activity {
         return t;
     }
 
-    void menu(View v, String[] items, IntConsumer pick) {
-        PopupMenu m = new PopupMenu(this, v);
-        for (int i = 0; i < items.length; i++) m.getMenu().add(0, i, i, items[i]);
-        m.setOnMenuItemClickListener(it -> { pick.accept(it.getItemId()); return true; });
-        m.show();
+    void menu(String title, int icon, String[] items, int now, IntConsumer pick) {
+        Sheet s = new Sheet(this, icon, title);
+        for (int i = 0; i < items.length; i++) {
+            int k = i;
+            s.choice(i, items[i], i == now, () -> pick.accept(k));
+        }
+        s.button("Cancel", Sheet.PLAIN, null).open();
     }
 
     @Override public void onCreate(Bundle b) {
@@ -152,8 +154,8 @@ public class MainActivity extends Activity {
 
         LinearLayout chips = box(false);
         chips.setPadding(dp(9), 0, dp(9), 0);
-        groupChip = chip(chips, R.drawable.ic_layers, "", 1, v -> menu(v, MODES, i -> { mode = i; refresh(); }));
-        showChip = chip(chips, R.drawable.ic_filter, "", 3, v -> menu(v, SHOW, i -> { filter = i; refresh(); }));
+        groupChip = chip(chips, R.drawable.ic_layers, "", 1, v -> menu("Group by", R.drawable.ic_layers, MODES, mode, i -> { mode = i; refresh(); }));
+        showChip = chip(chips, R.drawable.ic_filter, "", 3, v -> menu("Show", R.drawable.ic_filter, SHOW, filter, i -> { filter = i; refresh(); }));
         chip(chips, R.drawable.ic_selectall, "Select all", 0, v -> selectAll());
         chip(chips, R.drawable.ic_auto, "Auto-select old", 4, v -> autoSelect());
         chip(chips, R.drawable.ic_collapse, "Collapse", 2, v -> {
@@ -448,6 +450,7 @@ public class MainActivity extends Activity {
         copies.clear();
         grouped.clear();
         ends.clear();
+        paint.clear();
         byPkg.clear();
         for (App x : apps) byPkg.put(x.pi.packageName, x);
         String q = search.getText().toString().toLowerCase(Locale.ROOT);
@@ -468,18 +471,23 @@ public class MainActivity extends Activity {
             for (List<Apk> g : groups.values()) g.sort((x, y) -> rank(y, x));
             List<String> keys = new ArrayList<>(groups.keySet());
             keys.sort(Comparator.comparing((String k) -> groups.get(k).get(0).label.toLowerCase(Locale.ROOT)).thenComparing(k -> k));
+            int n = 0;
             for (String k : keys) {
                 List<Apk> g = groups.get(k);
                 if (filter == 1 && g.size() < 2) continue;
                 shown.addAll(g);
+                for (Apk a : g) paint.put(a, n);
                 if (g.size() > 1) {
-                    rows.add(new Head(k, g.get(0).label, g));
+                    Head h = new Head(k, g.get(0).label, g);
+                    paint.put(h, n);
+                    rows.add(h);
                     grouped.addAll(g);
                     if (!closed.contains(k)) {
                         rows.addAll(g);
                         ends.add(g.get(g.size() - 1));
                     }
                 } else rows.addAll(g);
+                n++;
             }
         } else {
             Map<String, List<Apk>> saved = new HashMap<>();
@@ -491,8 +499,10 @@ public class MainActivity extends Activity {
                     x.best = a.code;
                     ok |= cmp(a.ver, a.code, x.pi.versionName, x.code) >= 0;
                 }
-                if (!ok && (x.label + " " + x.pi.packageName).toLowerCase(Locale.ROOT).contains(q)) rows.add(x);
-                else x.sel = false;
+                if (!ok && (x.label + " " + x.pi.packageName).toLowerCase(Locale.ROOT).contains(q)) {
+                    paint.put(x, rows.size());
+                    rows.add(x);
+                } else x.sel = false;
             }
         }
         newest.clear();
@@ -561,7 +571,7 @@ public class MainActivity extends Activity {
 
     void summarize() {
         summary.removeAllViews();
-        LinearLayout stats = box(false), folder = box(true);
+        LinearLayout stats = box(false), folder = box(false), info = box(true);
         long total = 0, waste = 0;
         List<Apk> old = new ArrayList<>();
         for (Apk a : apks) {
@@ -576,15 +586,16 @@ public class MainActivity extends Activity {
         path.setSingleLine();
                 Ui.drawable(path, R.drawable.ic_folder, TONE[4][1], 20);
         marquee(path);
-        folder.addView(bold("Backup folder", 16, TONE[4][1]));
-        folder.addView(path, lp(-1, -2, 0, 0, 4, 0, 0));
+        info.addView(bold("Backup folder", 16, TONE[4][1]));
+        info.addView(path, lp(-1, -2, 0, 0, 4, 0, 0));
+        folder.addView(info, lp(0, -2, 1, 0, 0, 10, 0));
         folder.addView(solid(0, "Change", TONE[4][1], v -> Ui.pickFolder(this, dir(), () -> {
             /* Show what can be moved in. */
             tab = 0;
             filter = 4;
             refresh();
-        })), lp(-2, -2, 0, 0, 10, 0, 0));
-        summary.addView(tile(4, 9, 110, folder), lp(-1, -2, 0, 12, 8, 12, 0));
+        })), lp(-2, -2, 0, 0, 0, 0, 0));
+        summary.addView(tile(4, 9, 96, folder), lp(-1, -2, 0, 12, 8, 12, 0));
         if (!old.isEmpty() && !busy)
             summary.addView(solid(R.drawable.ic_trash, "Delete old files (frees " + size(waste) + ")", DEL, v -> deleteOld(old)), lp(-1, -2, 0, 12, 8, 12, 0));
         if (rows.isEmpty() && !busy) {
@@ -595,26 +606,27 @@ public class MainActivity extends Activity {
         }
     }
 
+    String about(Apk a) {
+        return Ui.ver(a.ver) + " · " + size(a.size) + " · " + when(a.date) + "\n" + a.f.getParent();
+    }
+
     void deleteOld(List<Apk> old) {
         if (busy || old.isEmpty()) return;
-        String[] items = new String[old.size()];
-        boolean[] on = new boolean[items.length];
         List<Apk> list = new ArrayList<>(old);
-        for (int i = 0; i < items.length; i++) {
-            Apk a = list.get(i);
+        boolean[] on = new boolean[list.size()];
+        Sheet s = new Sheet(this, R.drawable.ic_trash, "Delete old files?").message("This can't be undone.");
+        Map<String, Integer> tones = new HashMap<>();
+        for (int i = 0; i < on.length; i++) {
+            Apk a = list.get(i), n = newest.get(a.pkg);
             on[i] = true;
-            Apk n = newest.get(a.pkg);
-            String why = cmp(a.ver, a.code, n.ver, n.code) < 0 ? "newer: " + n.ver : "same version, dated " + when(a.date);
-            items[i] = a.label + " " + a.ver + " (" + why + "), " + size(a.size) + "\n" + shortPath(a.f);
+            String why = cmp(a.ver, a.code, n.ver, n.code) < 0 ? "Newer: " + Ui.ver(n.ver) : "Same version, newer file exists";
+            s.check(tones.computeIfAbsent(a.pkg, k -> tones.size()), a.f.getName(), about(a) + "\n" + why, on, i);
         }
-        new AlertDialog.Builder(this).setTitle("Delete old files? This can't be undone.")
-            .setMultiChoiceItems(items, on, (dlg, i, checked) -> on[i] = checked)
-            .setPositiveButton("Delete ticked", (dlg, w) -> {
-                List<Job> jobs = new ArrayList<>();
-                for (int i = 0; i < on.length; i++) if (on[i]) { Apk a = list.get(i); jobs.add(() -> remove(a)); }
-                if (!jobs.isEmpty()) work(jobs);
-            })
-            .setNegativeButton("Cancel", null).show();
+        s.button("Cancel", Sheet.PLAIN, null).button("Delete ticked", Sheet.DANGER, () -> {
+            List<Job> jobs = new ArrayList<>();
+            for (int i = 0; i < on.length; i++) if (on[i]) { Apk a = list.get(i); jobs.add(() -> remove(a)); }
+            if (!jobs.isEmpty()) work(jobs);
+        }).open();
     }
 
     void bottom() {
@@ -622,8 +634,8 @@ public class MainActivity extends Activity {
         count.setText(n + " selected");
         a1.setText(tab == 0 ? "Move to folder" : "Back up");
         a2.setText(tab == 0 ? "Delete" : "Swap");
-        Ui.drawable(a1, tab == 0 ? R.drawable.ic_move : R.drawable.ic_save, Ui.WHITE, 16);
-        Ui.drawable(a2, tab == 0 ? R.drawable.ic_trash : R.drawable.ic_swap, Ui.RED, 16);
+        Ui.drawable(a1, tab == 0 ? R.drawable.ic_move : R.drawable.ic_save, Ui.WHITE, 17);
+        Ui.drawable(a2, tab == 0 ? R.drawable.ic_trash : R.drawable.ic_swap, Ui.RED, 17);
         actions.setVisibility(n > 0 && !busy ? View.VISIBLE : View.GONE);
         nav.setVisibility(n > 0 && !busy ? View.GONE : View.VISIBLE);
     }
@@ -694,9 +706,9 @@ public class MainActivity extends Activity {
         t.setSelected(true);
     }
 
-    Drawable boxBg(boolean top, boolean bottom) {
+    Drawable boxBg(boolean top, boolean bottom, int color) {
         GradientDrawable g = new GradientDrawable();
-        g.setColor(BOX);
+        g.setColor(color);
         float t = top ? dp(30) : 0, b = bottom ? dp(30) : 0;
         g.setCornerRadii(new float[]{t, t, t, t, b, b, b, b});
         return g;
@@ -724,8 +736,9 @@ public class MainActivity extends Activity {
         App x = a == null ? (App) o : null;
         boolean on = a != null ? a.sel : x.sel, child = a != null && grouped.contains(a), old = a != null && older(a);
         Integer s = a == null ? null : vs(a);
-        int tone = a == null ? (x.best < 0 ? 4 : 2) : old || s != null && s < 0 ? 2 : s == null ? 3 : s > 0 ? 1 : 0;
-        int bg = child ? CHILD : TONE[tone][0], deep = TONE[child ? 3 : tone][1];
+        int art = paint.getOrDefault(o, 0);
+        int[] col = Ui.PAL[art % Ui.PAL.length];
+        int bg = child ? Ui.light(col[0]) : col[0], deep = col[1];
         LinearLayout card = box(true), top = box(false), titles = box(true);
         Flow badges = new Flow(this);
         card.setPadding(dp(14), dp(14), dp(14), dp(14));
@@ -779,9 +792,9 @@ public class MainActivity extends Activity {
         /* Sits above the action button when the card has one. */
         boolean raised = card.getChildAt(card.getChildCount() - 1).hasOnClickListeners();
         View deco = new View(this);
-        deco.setBackground(new Ui.Blob(Ui.alpha(deep, 0x18), LOBES[Math.floorMod((a == null ? x.pi.packageName : a.pkg).hashCode(), LOBES.length)]));
+        deco.setBackground(new Ui.Deco(deep, art));
         FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(dp(112), dp(112), Gravity.BOTTOM | Gravity.END);
-        at.setMargins(0, 0, -dp(30), raised ? dp(48) : -dp(34));
+        at.setMargins(0, 0, -dp(20), raised ? dp(48) : -dp(22));
         frame.addView(deco, at);
         frame.addView(card);
         frame.setOnClickListener(v -> {
@@ -795,7 +808,7 @@ public class MainActivity extends Activity {
         if (child) {
             boolean last = ends.contains(a);
             LinearLayout group = box(true);
-            group.setBackground(boxBg(false, last));
+            group.setBackground(boxBg(false, last, col[0]));
             group.setPadding(dp(10), dp(4), dp(10), last ? dp(10) : dp(4));
             group.addView(frame, -1, -2);
             wrap.setPadding(dp(10), 0, dp(10), last ? dp(6) : 0);
@@ -814,7 +827,9 @@ public class MainActivity extends Activity {
         List<Apk> old = new ArrayList<>();
         for (Apk a : h.apks) if (older(a)) old.add(a);
         boolean open = !closed.contains(h.key);
-        int deep = TONE[3][1];
+        int art = paint.getOrDefault(h, 0);
+        int[] col = Ui.PAL[art % Ui.PAL.length];
+        int deep = col[1];
         LinearLayout content = box(true), line = box(false), titles = box(true);
         content.setPadding(dp(16), dp(14), dp(14), dp(14));
         line.addView(Ui.image(this, open ? R.drawable.ic_down : R.drawable.ic_right, deep), dp(24), dp(24));
@@ -839,12 +854,12 @@ public class MainActivity extends Activity {
         }
         content.addView(line);
         FrameLayout t = new FrameLayout(this);
-        t.setBackground(open ? boxBg(true, false) : Ui.shape(this, BOX, 30, 0));
+        t.setBackground(open ? boxBg(true, false, col[0]) : Ui.shape(this, col[0], 30, 0));
         t.setClipToOutline(!open);
         View deco = new View(this);
-        deco.setBackground(new Ui.Blob(Ui.alpha(deep, 0x1C), LOBES[Math.floorMod(h.key.hashCode(), LOBES.length)]));
+        deco.setBackground(new Ui.Deco(deep, art));
         FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(dp(112), dp(112), Gravity.BOTTOM | Gravity.END);
-        at.setMargins(0, 0, -dp(28), -dp(34));
+        at.setMargins(0, 0, -dp(20), -dp(22));
         t.addView(deco, at);
         t.addView(content);
         t.setOnClickListener(v -> { if (!closed.remove(h.key)) closed.add(h.key); refresh(); });
@@ -858,15 +873,14 @@ public class MainActivity extends Activity {
         if (busy) return;
         File home = home(app.pi.packageName);
         List<File> to = new ArrayList<>();
-        List<String> items = new ArrayList<>();
+        Sheet s = new Sheet(this, R.drawable.ic_save, "Back up " + app.label + " " + app.pi.versionName);
         for (File f : new File[]{home, dir(), old.f.getParentFile()}) {
             if (f == null || to.contains(f)) continue;
+            s.item(to.size(), R.drawable.ic_folder, f.equals(home) ? "Its category folder" : f.equals(dir()) ? "Selected folder" : "Next to old file",
+                shortPath(f), () -> backupTo(app, f));
             to.add(f);
-            items.add((f.equals(home) ? "Its category folder" : f.equals(dir()) ? "Selected folder" : "Next to old file") + "\n" + shortPath(f));
         }
-        new AlertDialog.Builder(this).setTitle("Back up " + app.label + " " + app.pi.versionName)
-            .setItems(items.toArray(new String[0]), (dlg, w) -> backupTo(app, to.get(w)))
-            .setNegativeButton("Cancel", null).show();
+        s.button("Cancel", Sheet.PLAIN, null).open();
     }
 
     void backupTo(App app, File d) {
@@ -890,7 +904,7 @@ public class MainActivity extends Activity {
 
     void moveTo(Apk a, File d) {
         if (busy) return;
-        confirm("Move file?", "To " + shortPath(d), () -> work(Collections.<Job>singletonList(() -> {
+        confirm("Move file?", "To " + shortPath(d), Collections.singletonList(a), R.drawable.ic_move, "Move", Sheet.MAIN, () -> work(Collections.<Job>singletonList(() -> {
             shift(a, d);
             runOnUiThread(() -> cleanup(a));
         })));
@@ -908,22 +922,20 @@ public class MainActivity extends Activity {
             if (keep != null) { others.add(a); best.add(keep); }
         }
         if (others.isEmpty()) return;
-        String[] items = new String[others.size()];
-        boolean[] on = new boolean[items.length];
-        for (int i = 0; i < items.length; i++) {
+        boolean[] on = new boolean[others.size()];
+        Sheet s = new Sheet(this, R.drawable.ic_copy, "Delete other copies?").message("Deleted files can't be restored.");
+        Map<String, Integer> tones = new HashMap<>();
+        for (int i = 0; i < on.length; i++) {
             Apk a = others.get(i), keep = best.get(i);
             int c = cmp(a.ver, a.code, keep.ver, keep.code);
             on[i] = c < 0 || c == 0 && a.date <= keep.date;
-            items[i] = a.label + " " + a.ver + ", " + android.text.format.Formatter.formatShortFileSize(this, a.size) + "\n" + shortPath(a.f);
+            s.check(tones.computeIfAbsent(a.pkg, k -> tones.size()), a.f.getName(), about(a), on, i);
         }
-        new AlertDialog.Builder(this).setTitle("Permanently delete other copies?")
-            .setMultiChoiceItems(items, on, (dlg, i, checked) -> on[i] = checked)
-            .setPositiveButton("Delete ticked", (dlg, w) -> {
-                List<Job> jobs = new ArrayList<>();
-                for (int i = 0; i < on.length; i++) if (on[i]) { Apk a = others.get(i); jobs.add(() -> remove(a)); }
-                if (!jobs.isEmpty()) work(jobs);
-            })
-            .setNegativeButton("Keep all", null).show();
+        s.button("Keep all", Sheet.PLAIN, null).button("Delete ticked", Sheet.DANGER, () -> {
+            List<Job> jobs = new ArrayList<>();
+            for (int i = 0; i < on.length; i++) if (on[i]) { Apk a = others.get(i); jobs.add(() -> remove(a)); }
+            if (!jobs.isEmpty()) work(jobs);
+        }).open();
     }
 
     void icon(ImageView v, String key, String pkg, File f) {
@@ -981,9 +993,14 @@ public class MainActivity extends Activity {
         return r;
     }
 
-    void confirm(String title, String message, Runnable yes) {
-        new AlertDialog.Builder(this).setTitle(title).setMessage(message)
-            .setPositiveButton("OK", (d, w) -> yes.run()).setNegativeButton("Cancel", null).show();
+    void confirm(String title, String message, List<Apk> files, int icon, String ok, int kind, Runnable yes) {
+        Sheet s = new Sheet(this, icon, title).message(message);
+        for (int i = 0; i < files.size(); i++) {
+            Apk a = files.get(i);
+            boolean top = hasOld.contains(a.pkg) && newest.get(a.pkg) == a;
+            s.item(i, 0, a.f.getName(), about(a) + (top ? "\nNewest file" : ""), null);
+        }
+        s.button("Cancel", Sheet.PLAIN, null).button(ok, kind, yes).open();
     }
 
     interface Job { void run() throws Exception; }
@@ -1013,12 +1030,6 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    static String names(List<File> files) {
-        StringBuilder s = new StringBuilder();
-        for (File f : files) s.append(f.getPath()).append("\n\n");
-        return s.toString();
-    }
-
     void seen(File... files) {
         for (File f : files) MediaScannerConnection.scanFile(this, new String[]{f.getPath()}, null, null);
     }
@@ -1030,11 +1041,11 @@ public class MainActivity extends Activity {
     }
 
     void delete() {
-        List<File> files = new ArrayList<>();
+        List<Apk> files = picked();
         List<Job> jobs = new ArrayList<>();
-        for (Apk a : picked()) { files.add(a.f); jobs.add(() -> remove(a)); }
+        for (Apk a : files) jobs.add(() -> remove(a));
         if (busy || jobs.isEmpty()) return;
-        confirm("Permanently delete " + jobs.size() + " files?", names(files), () -> work(jobs));
+        confirm("Permanently delete " + jobs.size() + " files?", "This can't be undone.", files, R.drawable.ic_trash, "Delete", Sheet.DANGER, () -> work(jobs));
     }
 
     File dir() { return new File(prefs.getString("dir", Environment.getExternalStorageDirectory() + "/ApkKeeper")); }
@@ -1052,7 +1063,7 @@ public class MainActivity extends Activity {
         for (Apk a : picked()) if (!inside(a.f)) { moving.add(a); jobs.add(() -> shift(a, d)); }
         if (busy) return;
         if (jobs.isEmpty()) { Toast.makeText(this, "Already in the folder", Toast.LENGTH_SHORT).show(); return; }
-        confirm("Move " + jobs.size() + " files?", "To " + d, () -> work(jobs, () -> {
+        confirm("Move " + jobs.size() + " files?", "To " + d, moving, R.drawable.ic_move, "Move", Sheet.MAIN, () -> work(jobs, () -> {
             moving.removeIf(a -> !inside(a.f));
             cleanup(moving);
         }));
@@ -1084,10 +1095,10 @@ public class MainActivity extends Activity {
     void backup(boolean swap) {
         File d = dir();
         List<Job> jobs = new ArrayList<>();
-        List<File> old = new ArrayList<>();
+        List<Apk> old = new ArrayList<>();
         for (App x : pickedApps()) {
             List<Apk> mine = new ArrayList<>();
-            if (swap) for (Apk a : apks) if (a.pkg.equals(x.pi.packageName) && cmp(a.ver, a.code, x.pi.versionName, x.code) < 0) { mine.add(a); old.add(a.f); }
+            if (swap) for (Apk a : apks) if (a.pkg.equals(x.pi.packageName) && cmp(a.ver, a.code, x.pi.versionName, x.code) < 0) { mine.add(a); old.add(a); }
             File h = home(x.pi.packageName), to = h != null ? h : d;
             jobs.add(() -> {
                 Apk n = parse(save(x, to));
@@ -1096,7 +1107,8 @@ public class MainActivity extends Activity {
             });
         }
         if (busy || jobs.isEmpty()) return;
-        String msg = "Save to " + d + "\n(apps already in a subfolder are saved there)" + (old.isEmpty() ? "" : "\n\nThese older files will be permanently deleted:\n\n" + names(old));
-        confirm((swap ? "Swap " : "Back up ") + jobs.size() + " apps?", msg, () -> work(jobs));
+        String msg = "Save to " + d + "\n(apps already in a subfolder are saved there)" + (old.isEmpty() ? "" : "\n\nThese older files will be permanently deleted:");
+        confirm((swap ? "Swap " : "Back up ") + jobs.size() + " apps?", msg, old, swap ? R.drawable.ic_swap : R.drawable.ic_save,
+            swap ? "Swap" : "Back up", old.isEmpty() ? Sheet.MAIN : Sheet.DANGER, () -> work(jobs));
     }
 }
