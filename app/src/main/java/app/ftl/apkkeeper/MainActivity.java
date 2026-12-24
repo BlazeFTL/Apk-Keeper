@@ -26,7 +26,7 @@ import java.util.regex.*;
 import java.util.zip.*;
 
 public class MainActivity extends Activity {
-    static class Apk { File f; String pkg = "?", ver = "?", label, hash; long code, size; boolean sel; }
+    static class Apk { File f; String pkg = "?", ver = "?", label, hash; long code, size, date; boolean sel; }
     static class App { PackageInfo pi; String label; long code, best = -1; boolean sel; }
     static class Head { String key, title; List<Apk> apks; Head(String k, String t, List<Apk> g) { key = k; title = t; apks = g; } }
     final Map<String, Apk> newest = new HashMap<>();
@@ -376,8 +376,9 @@ public class MainActivity extends Activity {
         Apk a = new Apk();
         a.f = f;
         a.size = f.length();
+        a.date = f.lastModified();
         a.label = f.getName();
-        String key = f.getPath() + "|" + a.size + "|" + f.lastModified();
+        String key = f.getPath() + "|" + a.size + "|" + a.date;
         String c = cache.getString(key, null);
         if (c != null) {
             String[] s = c.split("\t", 4);
@@ -496,7 +497,13 @@ public class MainActivity extends Activity {
         }
         newest.clear();
         hasOld.clear();
-        for (Apk a : apks) if (!a.pkg.equals("?")) newest.merge(a.pkg, a, (x, y) -> rank(x, y) >= 0 ? x : y);
+        Map<String, Apk> top = new HashMap<>();
+        for (Apk a : apks) if (!a.pkg.equals("?")) top.merge(a.pkg, a, (x, y) -> rank(x, y) >= 0 ? x : y);
+        for (Apk a : apks) {
+            Apk t = top.get(a.pkg);
+            if (t != null && cmp(a.ver, a.code, t.ver, t.code) == 0)
+                newest.merge(a.pkg, a, (x, y) -> x.date != y.date ? (x.date > y.date ? x : y) : inside(y.f) && !inside(x.f) ? y : x);
+        }
         for (Apk a : apks) if (older(a)) hasOld.add(a.pkg);
         nav.removeAllViews();
         navItem(0, R.drawable.ic_apk, "APK files");
@@ -513,7 +520,13 @@ public class MainActivity extends Activity {
 
     boolean older(Apk a) {
         Apk n = newest.get(a.pkg);
-        return n != null && cmp(a.ver, a.code, n.ver, n.code) < 0;
+        if (n == null) return false;
+        int c = cmp(a.ver, a.code, n.ver, n.code);
+        return c < 0 || c == 0 && a.date < n.date;
+    }
+
+    static String when(long t) {
+        return java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(new Date(t));
     }
 
     String size(long bytes) { return android.text.format.Formatter.formatShortFileSize(this, bytes); }
@@ -557,7 +570,7 @@ public class MainActivity extends Activity {
         }
         stat(stats, String.valueOf(apks.size()), "APK files", 3, 8);
         stat(stats, size(total), "Total size", 1, 4);
-        stat(stats, String.valueOf(old.size()), "Old versions", 2, 6);
+        stat(stats, String.valueOf(old.size()), "Old files", 2, 6);
         summary.addView(stats, lp(-1, -2, 0, 8, 6, 8, 0));
         TextView path = text(shortPath(dir()), 15, TONE[4][1]);
         path.setSingleLine();
@@ -573,7 +586,7 @@ public class MainActivity extends Activity {
         })), lp(-2, -2, 0, 0, 10, 0, 0));
         summary.addView(tile(4, 9, 110, folder), lp(-1, -2, 0, 12, 8, 12, 0));
         if (!old.isEmpty() && !busy)
-            summary.addView(solid(R.drawable.ic_trash, "Delete old versions (frees " + size(waste) + ")", DEL, v -> deleteOld(old)), lp(-1, -2, 0, 12, 8, 12, 0));
+            summary.addView(solid(R.drawable.ic_trash, "Delete old files (frees " + size(waste) + ")", DEL, v -> deleteOld(old)), lp(-1, -2, 0, 12, 8, 12, 0));
         if (rows.isEmpty() && !busy) {
             TextView e = text(!scanned ? "Allow file access, then tap refresh to scan." : tab == 0 ? "No APKs match. Try another search or filter." : "Every app is backed up.", 14, Ui.SUB);
             e.setGravity(Gravity.CENTER);
@@ -590,9 +603,11 @@ public class MainActivity extends Activity {
         for (int i = 0; i < items.length; i++) {
             Apk a = list.get(i);
             on[i] = true;
-            items[i] = a.label + " " + a.ver + " (newer: " + newest.get(a.pkg).ver + "), " + size(a.size) + "\n" + shortPath(a.f);
+            Apk n = newest.get(a.pkg);
+            String why = cmp(a.ver, a.code, n.ver, n.code) < 0 ? "newer: " + n.ver : "same version, dated " + when(a.date);
+            items[i] = a.label + " " + a.ver + " (" + why + "), " + size(a.size) + "\n" + shortPath(a.f);
         }
-        new AlertDialog.Builder(this).setTitle("Delete old versions? This can't be undone.")
+        new AlertDialog.Builder(this).setTitle("Delete old files? This can't be undone.")
             .setMultiChoiceItems(items, on, (dlg, i, checked) -> on[i] = checked)
             .setPositiveButton("Delete ticked", (dlg, w) -> {
                 List<Job> jobs = new ArrayList<>();
@@ -644,7 +659,8 @@ public class MainActivity extends Activity {
 
     static int rank(Apk x, Apk y) {
         int d = cmp(x.ver, x.code, y.ver, y.code);
-        return d != 0 ? d : Long.compare(x.code, y.code);
+        if (d != 0) return d;
+        return x.code != y.code ? Long.compare(x.code, y.code) : Long.compare(x.date, y.date);
     }
 
     /* File versus installed app; null if not installed. */
@@ -716,7 +732,7 @@ public class MainActivity extends Activity {
         ImageView icon = new ImageView(this);
         top.addView(icon, dp(50), dp(50));
         titles.addView(bold(a == null ? x.label : child ? a.f.getName() : a.label, child ? 15 : 17, Ui.INK));
-        if (!child) titles.addView(text(a == null ? x.pi.packageName : a.pkg, 13, deep));
+        if (a == null || !a.pkg.equals("?")) titles.addView(text(a == null ? x.pi.packageName : a.pkg, 13, deep));
         top.addView(titles, lp(0, -2, 1, 11, 0, 4, 0));
         CheckBox check = new CheckBox(this);
         check.setChecked(on);
@@ -739,11 +755,11 @@ public class MainActivity extends Activity {
             if (a.hash != null && copies.getOrDefault(a.hash, 0) > 1) badges.addView(Ui.badge(this, R.drawable.ic_copy, "Identical copy", 0xFF7C3AED));
             field(card, "Version", Ui.ver(a.ver) + " (" + (fake(a.code) ? "faked" : String.valueOf(a.code)) + ")", deep);
             field(card, "Size", size(a.size), deep);
-            field(card, "Date", java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(new Date(a.f.lastModified())), deep);
+            field(card, "Date", when(a.date), deep);
             field(card, "Path", shortPath(child ? a.f.getParentFile() : a.f), deep);
             App app = byPkg.get(a.pkg);
             File home = home(a.pkg);
-            if (old) action(card, R.drawable.ic_trash, "Delete this old version", DEL, v -> deleteOld(Collections.singletonList(a)));
+            if (old) action(card, R.drawable.ic_trash, "Delete this old file", DEL, v -> deleteOld(Collections.singletonList(a)));
             if (s != null && s < 0) {
                 Apk cur = current(a.pkg);
                 if (cur == null && app != null) action(card, R.drawable.ic_save, "Back up installed " + Ui.ver(app.pi.versionName), BACKUP, v -> update(app, a));
@@ -802,13 +818,26 @@ public class MainActivity extends Activity {
         LinearLayout content = box(true), line = box(false), titles = box(true);
         content.setPadding(dp(16), dp(14), dp(14), dp(14));
         line.addView(Ui.image(this, open ? R.drawable.ic_down : R.drawable.ic_right, deep), dp(24), dp(24));
-        titles.addView(bold(h.title, 18, deep));
-        if (mode == 0) titles.addView(text(h.key, 13, deep));
+        TextView name = bold(h.title, 18, deep);
+        name.setMaxLines(2);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        titles.addView(name);
+        if (mode == 0) {
+            TextView id = text(h.key, 13, deep);
+            id.setSingleLine();
+            id.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+            titles.addView(id);
+        }
         Apk n = newest.get(h.apks.get(0).pkg);
         titles.addView(text(h.apks.size() + " files" + (mode == 0 && n != null ? ", newest " + Ui.ver(n.ver) : ""), 14, Ui.INK));
-        line.addView(titles, lp(0, -2, 1, 8, 0, 0, 0));
+        line.addView(titles, lp(0, -2, 1, 8, 0, 8, 0));
+        if (!old.isEmpty()) {
+            TextView del = solid(R.drawable.ic_trash, "Delete " + old.size(), DEL, v -> deleteOld(old));
+            del.setMinHeight(dp(40));
+            del.setPadding(dp(12), dp(8), dp(12), dp(8));
+            line.addView(del, lp(-2, -2, 0, 0, 0, 0, 0));
+        }
         content.addView(line);
-        if (!old.isEmpty()) content.addView(solid(R.drawable.ic_trash, "Delete " + old.size() + " old", DEL, v -> deleteOld(old)), lp(-2, -2, 0, 32, 10, 0, 0));
         FrameLayout t = new FrameLayout(this);
         t.setBackground(open ? boxBg(true, false) : Ui.shape(this, BOX, 30, 0));
         t.setClipToOutline(!open);
@@ -855,7 +884,6 @@ public class MainActivity extends Activity {
         Files.createDirectories(d.toPath());
         File from = a.f, to = free(d, from.getName());
         Files.move(from.toPath(), to.toPath());
-        to.setLastModified(System.currentTimeMillis());
         seen(from, to);
         runOnUiThread(() -> { a.f = to; a.sel = false; });
     }
@@ -885,7 +913,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < items.length; i++) {
             Apk a = others.get(i), keep = best.get(i);
             int c = cmp(a.ver, a.code, keep.ver, keep.code);
-            on[i] = c < 0 || c == 0 && a.size == keep.size;
+            on[i] = c < 0 || c == 0 && a.date <= keep.date;
             items[i] = a.label + " " + a.ver + ", " + android.text.format.Formatter.formatShortFileSize(this, a.size) + "\n" + shortPath(a.f);
         }
         new AlertDialog.Builder(this).setTitle("Permanently delete other copies?")
@@ -924,17 +952,19 @@ public class MainActivity extends Activity {
         refresh();
     }
 
-    /* Ticks only older versions and byte-identical extras, per package. Folder copies are kept first. */
+    /* Ticks older files and byte-identical extras, per package. The newest file is always kept. */
     void autoSelect() {
         if (tab != 0) { show(0); }
-        Map<String, Apk> max = new HashMap<>();
-        for (Apk a : apks) max.merge(a.pkg, a, (x, y) -> rank(x, y) >= 0 ? x : y);
         Set<String> seen = new HashSet<>();
         List<Apk> sorted = new ArrayList<>(apks);
-        sorted.sort((x, y) -> inside(x.f) != inside(y.f) ? (inside(x.f) ? -1 : 1) : Long.compare(y.f.lastModified(), x.f.lastModified()));
+        sorted.sort((x, y) -> {
+            boolean nx = newest.get(x.pkg) == x, ny = newest.get(y.pkg) == y;
+            if (nx != ny) return nx ? -1 : 1;
+            return inside(x.f) != inside(y.f) ? (inside(x.f) ? -1 : 1) : Long.compare(y.date, x.date);
+        });
         for (Apk a : sorted) {
             boolean extra = a.hash != null && !seen.add(a.hash);
-            a.sel = !a.pkg.equals("?") && (cmp(a.ver, a.code, max.get(a.pkg).ver, max.get(a.pkg).code) < 0 || extra);
+            a.sel = !a.pkg.equals("?") && (older(a) || extra);
         }
         refresh();
     }
