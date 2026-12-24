@@ -13,20 +13,22 @@ import java.util.List;
 class Sheet extends Dialog {
     static final int PLAIN = 0, MAIN = 1, DANGER = 2;
     private final LinearLayout list, bar;
+    private final boolean neat;
     private final List<TextView> buttons = new ArrayList<>();
 
     Sheet(Context c, int icon, String title) {
         super(c, android.R.style.Theme_Material_Light_Dialog);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
+        neat = c instanceof MainActivity;
         LinearLayout root = column();
-        root.setBackground(Ui.shape(getContext(), Ui.BG, 32, 0));
+        root.setBackground(Ui.shape(getContext(), neat ? MainActivity.PAGE : Ui.BG, 32, 0));
         root.setClipToOutline(true);
 
         LinearLayout head = column();
         head.setPadding(dp(20), dp(20), dp(20), dp(8));
-        head.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Ui.alpha(Ui.PRI, 0x30), Ui.BG}));
+        if (!neat) head.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Ui.alpha(Ui.PRI, 0x30), Ui.BG}));
         ImageView image = Ui.image(getContext(), icon, Ui.PRI);
-        image.setBackground(new Ui.Blob(Ui.alpha(Ui.PRI, 0x26), 8));
+        image.setBackground(neat ? Ui.shape(getContext(), Ui.alpha(Ui.PRI, 0x1F), 18, 0) : new Ui.Blob(Ui.alpha(Ui.PRI, 0x26), 8));
         image.setPadding(dp(14), dp(14), dp(14), dp(14));
         head.addView(image, dp(54), dp(54));
         head.addView(Ui.text(getContext(), title, 20, Ui.INK, true), at(0, 12));
@@ -65,10 +67,10 @@ class Sheet extends Dialog {
         LinearLayout card = new LinearLayout(getContext());
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setPadding(dp(14), dp(13), dp(12), dp(13));
-        card.setBackground(Ui.ripple(Ui.shape(getContext(), col[0], 20, 0)));
+        card.setBackground(Ui.ripple(Ui.shape(getContext(), neat ? Ui.WHITE : col[0], 20, 0)));
         LinearLayout texts = column();
         texts.addView(Ui.text(getContext(), title, 15, Ui.INK, true));
-        if (sub != null) texts.addView(Ui.text(getContext(), sub, 12.5f, col[1], false), at(0, 3));
+        if (sub != null) texts.addView(Ui.text(getContext(), sub, 12.5f, neat ? Ui.SUB : col[1], false), at(0, 3));
         card.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
         list.addView(card, at(0, 8));
         return card;
@@ -85,7 +87,7 @@ class Sheet extends Dialog {
         if (icon != 0) {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(22), dp(22));
             p.setMarginEnd(dp(12));
-            card.addView(Ui.image(getContext(), icon, Ui.PAL[tone % Ui.PAL.length][1]), 0, p);
+            card.addView(Ui.image(getContext(), icon, neat ? Ui.PRI : Ui.PAL[tone % Ui.PAL.length][1]), 0, p);
         }
         if (tap != null) card.setOnClickListener(v -> { dismiss(); tap.run(); });
         return this;
