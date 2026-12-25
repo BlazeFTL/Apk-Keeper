@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#7C5CD6"/><stop offset=".5" stop-color="#A855A8"/><stop offset="1" stop-color="#F08A6E"/></linearGradient></defs>
+<rect width="1200" height="360" rx="40" fill="url(#g)"/>
+<g transform="translate(70 63) scale(2.17)"><path fill="#fff" d="M54,28L76,36V53C76,67 67,76 54,81C41,76 32,67 32,53V36z"/><g fill="none" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"><path stroke="#E8796B" d="M44,54L54,44L64,54"/><path stroke="#6750A4" d="M44,66L54,56L64,66"/></g></g>
+<g fill="#fff" font-family="Segoe UI,Roboto,Helvetica,Arial,sans-serif"><text x="330" y="180" font-size="90" font-weight="700">APK Keeper</text><text x="334" y="240" font-size="31">Keep APK files tidy. Keep apps backed up.</text></g>
+</svg>

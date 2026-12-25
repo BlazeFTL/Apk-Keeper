@@ -260,6 +260,13 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        /* First launch only. Kept outside backups, so a reinstall shows it again. */
+        try {
+            if (new File(getNoBackupFilesDir(), "intro").createNewFile()) {
+                startActivity(new Intent(this, SettingsActivity.class).putExtra("welcome", true));
+                return;
+            }
+        } catch (IOException ignored) {}
         if (!look.equals(look())) {
             look = look();
             theme = Ui.load(this);

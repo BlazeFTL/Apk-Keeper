@@ -32,11 +32,26 @@ class Updater {
 
     static boolean newer(Context c, String tag) { return MainActivity.cmp(tag, 0, version(c), 0) > 0; }
 
-    /* {tag, download url}, or null when the repo has no release. */
+    /* {tag, download url}, or null when the repo has no public release. */
     static String[] fetch(Context c) throws Exception {
-        HttpURLConnection h = (HttpURLConnection) new URL(API).openConnection();
+        String[] r;
+        try { r = api(); }
+        catch (Exception e) { r = web(); }
+        if (r != null)
+            prefs(c).edit().putString("tag", r[0]).putString("url", r[1]).putLong("last", System.currentTimeMillis()).apply();
+        return r;
+    }
+
+    private static HttpURLConnection open(String url) throws IOException {
+        HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
         h.setConnectTimeout(10000);
         h.setReadTimeout(10000);
+        h.setRequestProperty("User-Agent", "ApkKeeper");
+        return h;
+    }
+
+    private static String[] api() throws Exception {
+        HttpURLConnection h = open(API);
         h.setRequestProperty("Accept", "application/vnd.github+json");
         try {
             if (h.getResponseCode() == 404) return null;
@@ -53,8 +68,25 @@ class Updater {
                 JSONObject a = assets.getJSONObject(i);
                 if (a.getString("name").endsWith(".apk")) url = a.getString("browser_download_url");
             }
-            prefs(c).edit().putString("tag", tag).putString("url", url).putLong("last", System.currentTimeMillis()).apply();
             return new String[]{tag, url};
+        } finally {
+            h.disconnect();
+        }
+    }
+
+    /* Fallback without the API rate limit: /releases/latest redirects to /releases/tag/<tag>. */
+    private static String[] web() throws IOException {
+        HttpURLConnection h = open(REPO + "/releases/latest");
+        h.setInstanceFollowRedirects(false);
+        try {
+            int code = h.getResponseCode();
+            if (code == 404) return null;
+            String to = h.getHeaderField("Location");
+            if (code / 100 != 3 || to == null) throw new IOException("HTTP " + code);
+            int at = to.indexOf("/releases/tag/");
+            if (at < 0) return null;
+            String tag = to.substring(at + "/releases/tag/".length());
+            return new String[]{tag, REPO + "/releases/download/" + tag + "/ApkKeeper-" + tag + ".apk"};
         } finally {
             h.disconnect();
         }
@@ -80,7 +112,7 @@ class Updater {
             a.runOnUiThread(() -> {
                 if (found != null && newer(a, found[0]) && (manual || !found[0].equals(prefs(a).getString("skip", "")))) offer(a, found[0], found[1]);
                 else if (manual) Toast.makeText(a, failed != null ? "Update check failed: " + failed
-                    : found == null ? "No release published yet" : "You have the latest version", Toast.LENGTH_LONG).show();
+                    : found == null ? "No public release found in the repo" : "You have the latest version", Toast.LENGTH_LONG).show();
                 if (done != null) done.run();
             });
         }).start();

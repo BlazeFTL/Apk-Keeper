@@ -28,13 +28,26 @@ public class SettingsActivity extends Activity {
     static final int[] DEEP = {0xFF4A148C, 0xFF0D3C8C, 0xFF07506E, 0xFF7A3408, 0xFF0F5C26, 0xFF880E4F, 0xFF4A148C};
     static final int[] LOBES = {8, 4, 3, 9, 6, 5, 8};
 
+    static final String[][] INFO = {
+        {"Find", "Every APK, APKS, APKM and XAPK file on your phone and SD card."},
+        {"Compare", "Marks newest and older files, and checks them against installed apps."},
+        {"Clean up", "Deletes old versions and identical copies, only after you confirm."},
+        {"Organize", "Moves APKs into your backup folder and its app folders."},
+        {"Back up", "Lists installed apps with no current backup and saves them."},
+        {"Stay updated", "Checks GitHub daily or weekly for a new version."}};
+    static final int[] INFO_ICONS = {R.drawable.ic_search, R.drawable.ic_layers, R.drawable.ic_trash,
+        R.drawable.ic_move, R.drawable.ic_shield, R.drawable.ic_download};
+    static final int[] INFO_TINT = {1, 0, 5, 3, 2, 4};
+
+    boolean welcome;
     int which = -1;
     LinearLayout page, card;
 
     @Override public void onCreate(Bundle b) {
         setTheme(Ui.STYLES[Ui.load(this)]);
         super.onCreate(b);
-        which = getIntent().getIntExtra("page", -1);
+        welcome = getIntent().getBooleanExtra("welcome", false);
+        which = welcome ? ABOUT : getIntent().getIntExtra("page", -1);
         ScrollView scroll = new ScrollView(this);
         scroll.setId(1);
         scroll.setBackgroundColor(Ui.BG);
@@ -151,18 +164,23 @@ public class SettingsActivity extends Activity {
     }
 
     void header() {
-        int i = which < 0 ? 6 : which;
+        int i = which < 0 || welcome ? 6 : which;
         int color = TINT[i];
         getWindow().setStatusBarColor(color);
         LinearLayout h = column();
         h.setPadding(dp(16), dp(10), dp(16), dp(20));
         h.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{color, Ui.BG}));
-        h.addView(Ui.iconButton(this, R.drawable.ic_back, v -> finish()), dp(46), dp(46));
+        if (!welcome) h.addView(Ui.iconButton(this, R.drawable.ic_back, v -> finish()), dp(46), dp(46));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(72), dp(72));
         p.topMargin = dp(16);
-        h.addView(bubble(i, 72), p);
-        add(h, text(TITLES[i], 32, Ui.INK), 6, 14);
-        add(h, text(SUBS[i], 15, Ui.SUB), 6, 4);
+        ImageView logo = bubble(i, 72);
+        if (welcome) {
+            logo = new ImageView(this);
+            logo.setImageResource(R.mipmap.ic);
+        }
+        h.addView(logo, p);
+        add(h, text(welcome ? "Welcome to APK Keeper" : TITLES[i], welcome ? 28 : 32, Ui.INK), 6, 14);
+        add(h, text(welcome ? "Keep APK files tidy and your apps backed up." : SUBS[i], 15, Ui.SUB), 6, 4);
         add(page, h, 0, 0);
     }
 
@@ -211,22 +229,48 @@ public class SettingsActivity extends Activity {
             add(card, text(last == 0 ? "Not checked yet" : "Last checked " + DateUtils.getRelativeTimeSpanString(last), 14, Ui.SUB), 0, 12);
             add(card, Ui.button(this, R.drawable.ic_refresh, "Check now", 0, v -> Updater.check(this, true, this::build)), 0, 12);
         } else {
-            group("APK Keeper " + Updater.version(this) + ", by BlazeFTL");
-            add(card, Ui.button(this, R.drawable.ic_link, "Source code on GitHub", 1,
-                v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Updater.REPO)))), 0, 0);
-            group("What this app does");
-            feature(R.drawable.ic_search, "Finds every APK, APKS, APKM and XAPK file on your phone and SD card.");
-            feature(R.drawable.ic_up, "Marks newest and older versions, and compares them with the installed one.");
-            feature(R.drawable.ic_trash, "Deletes old versions and identical copies after you confirm.");
-            feature(R.drawable.ic_move, "Moves APKs into your backup folder and its app folders.");
-            feature(R.drawable.ic_shield, "Lists installed apps with no current backup, and backs them up.");
+            if (!welcome) {
+                group("APK Keeper " + Updater.version(this) + ", by BlazeFTL");
+                add(card, Ui.button(this, R.drawable.ic_link, "Source code on GitHub", 1,
+                    v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Updater.REPO)))), 0, 0);
+            }
+            intro();
+            if (welcome) add(page, Ui.button(this, 0, "Get started", 0, v -> start()), 12, 16);
         }
     }
 
-    void feature(int icon, String s) {
-        TextView t = text(s, 14.5f, Ui.INK);
-        Ui.drawable(t, icon, DEEP[which], 22);
-        add(card, t, 0, card.getChildCount() == 0 ? 0 : 14);
+    void intro() {
+        for (int i = 0; i < INFO.length; i++) {
+            int k = INFO_TINT[i];
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(16), dp(16), dp(16), dp(16));
+            row.setBackground(Ui.shape(this, TINT[k], 26, 0));
+            ImageView icon = Ui.image(this, INFO_ICONS[i], DEEP[k]);
+            icon.setBackground(new Ui.Blob(Ui.alpha(DEEP[k], 0x26), LOBES[k]));
+            icon.setPadding(dp(12), dp(12), dp(12), dp(12));
+            row.addView(icon, dp(48), dp(48));
+            LinearLayout texts = column();
+            texts.addView(Ui.text(this, INFO[i][0], 17, DEEP[k], true));
+            texts.addView(text(INFO[i][1], 13.5f, Ui.INK));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+            p.setMarginStart(dp(14));
+            row.addView(texts, p);
+            add(page, row, 12, 8);
+        }
+        add(page, text("All files access is needed to find and move APKs. Your files stay on your phone. The app goes online only to check for updates.", 13, Ui.SUB), 28, 16);
+    }
+
+    /* Asks for update notifications, then leaves; the main screen asks for file access. */
+    void start() {
+        if (Build.VERSION.SDK_INT >= 33 && Updater.freq(this) > 0
+            && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2);
+        else finish();
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+        if (code == 2) finish();
     }
 
     void swatches(int from, int to) {
