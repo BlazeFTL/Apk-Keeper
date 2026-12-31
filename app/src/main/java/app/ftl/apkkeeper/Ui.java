@@ -250,23 +250,5 @@ class Ui {
         return r;
     }
 
-    /* Folder browser; null lists the storage volumes. */
-    static void pickFolder(Activity a, File d, Runnable done) {
-        List<File> subs = new ArrayList<>();
-        if (d == null) subs.addAll(volumes(a));
-        else {
-            File[] l = d.listFiles(File::isDirectory);
-            if (l != null) { Arrays.sort(l); subs.addAll(Arrays.asList(l)); }
-        }
-        Sheet s = new Sheet(a, R.drawable.ic_folder, "Choose folder").message(d == null ? "Storage" : d.getPath());
-        int n = 0;
-        if (d != null) s.item(n++, R.drawable.ic_up, "Up one level", null, () -> pickFolder(a, volumes(a).contains(d) ? null : d.getParentFile(), done));
-        for (File f : subs) s.item(n++, R.drawable.ic_folder, d == null ? f.getPath() : f.getName(), null, () -> pickFolder(a, f, done));
-        s.button("Cancel", Sheet.PLAIN, null);
-        if (d != null) s.button("Use this folder", Sheet.MAIN, () -> {
-            a.getSharedPreferences("p", 0).edit().putString("dir", d.getPath()).apply();
-            done.run();
-        });
-        s.open();
-    }
+    static void pickFolder(Activity a, File d, Runnable done) { new FolderPicker(a, d, false, done).show(); }
 }

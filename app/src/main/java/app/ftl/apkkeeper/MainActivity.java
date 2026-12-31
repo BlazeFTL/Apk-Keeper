@@ -53,7 +53,7 @@ public class MainActivity extends Activity {
     LinearLayout actions;
     BaseAdapter adapter;
     int tab, mode, filter;
-    boolean busy, scanned, asked;
+    boolean busy, scanned, asked, picking;
     final String[] MODES = {"Package", "App name", "File name"};
     final String[] SHOW = {"All", "Duplicates", "Older than installed", "Not installed", "Outside folder"};
 
@@ -263,6 +263,7 @@ public class MainActivity extends Activity {
         /* First launch only. Kept outside backups, so a reinstall shows it again. */
         try {
             if (new File(getNoBackupFilesDir(), "intro").createNewFile()) {
+                prefs.edit().putBoolean("pick", true).apply();
                 startActivity(new Intent(this, SettingsActivity.class).putExtra("welcome", true));
                 return;
             }
@@ -277,7 +278,20 @@ public class MainActivity extends Activity {
             status.setVisibility(View.VISIBLE);
             status.setText("Allow \"All files access\", or tap Rescan to ask again.");
             if (!asked) ask();
-        } else if (!scanned) scan();
+        } else {
+            if (!scanned) scan();
+            if (prefs.getBoolean("pick", false)) firstFolder();
+        }
+    }
+
+    void firstFolder() {
+        if (picking) return;
+        picking = true;
+        new FolderPicker(this, dir(), true, () -> {
+            picking = false;
+            prefs.edit().remove("pick").apply();
+            refresh();
+        }).show();
     }
 
     void ask() {
@@ -464,6 +478,16 @@ public class MainActivity extends Activity {
         byPkg.clear();
         for (App x : apps) byPkg.put(x.pi.packageName, x);
         String q = search.getText().toString().toLowerCase(Locale.ROOT);
+        newest.clear();
+        hasOld.clear();
+        Map<String, Apk> top = new HashMap<>();
+        for (Apk a : apks) if (!a.pkg.equals("?")) top.merge(a.pkg, a, (x, y) -> rank(x, y) >= 0 ? x : y);
+        for (Apk a : apks) {
+            Apk t = top.get(a.pkg);
+            if (t != null && cmp(a.ver, a.code, t.ver, t.code) == 0)
+                newest.merge(a.pkg, a, (x, y) -> x.date != y.date ? (x.date > y.date ? x : y) : inside(y.f) && !inside(x.f) ? y : x);
+        }
+        for (Apk a : apks) if (older(a)) hasOld.add(a.pkg);
         if (tab == 0) {
             for (Apk a : apks) if (a.hash != null) copies.merge(a.hash, 1, Integer::sum);
             Map<String, Integer> perPkg = new HashMap<>();
@@ -480,7 +504,14 @@ public class MainActivity extends Activity {
             }
             for (List<Apk> g : groups.values()) g.sort((x, y) -> rank(y, x));
             List<String> keys = new ArrayList<>(groups.keySet());
-            keys.sort(Comparator.comparing((String k) -> groups.get(k).get(0).label.toLowerCase(Locale.ROOT)).thenComparing(k -> k));
+            Map<String, Integer> tier = new HashMap<>();
+            for (Map.Entry<String, List<Apk>> e : groups.entrySet()) {
+                int t = e.getValue().size() > 1 ? 1 : 2;
+                for (Apk a : e.getValue()) if (older(a) || a.hash != null && copies.getOrDefault(a.hash, 0) > 1) t = 0;
+                tier.put(e.getKey(), t);
+            }
+            keys.sort(Comparator.comparing((String k) -> tier.get(k))
+                .thenComparing(k -> groups.get(k).get(0).label.toLowerCase(Locale.ROOT)).thenComparing(k -> k));
             int n = 0;
             for (String k : keys) {
                 List<Apk> g = groups.get(k);
@@ -515,16 +546,6 @@ public class MainActivity extends Activity {
                 } else x.sel = false;
             }
         }
-        newest.clear();
-        hasOld.clear();
-        Map<String, Apk> top = new HashMap<>();
-        for (Apk a : apks) if (!a.pkg.equals("?")) top.merge(a.pkg, a, (x, y) -> rank(x, y) >= 0 ? x : y);
-        for (Apk a : apks) {
-            Apk t = top.get(a.pkg);
-            if (t != null && cmp(a.ver, a.code, t.ver, t.code) == 0)
-                newest.merge(a.pkg, a, (x, y) -> x.date != y.date ? (x.date > y.date ? x : y) : inside(y.f) && !inside(x.f) ? y : x);
-        }
-        for (Apk a : apks) if (older(a)) hasOld.add(a.pkg);
         nav.removeAllViews();
         navItem(0, R.drawable.ic_apk, "APK files");
         navItem(1, R.drawable.ic_shield, "Not backed up");
@@ -567,7 +588,7 @@ public class MainActivity extends Activity {
         card.setBackground(Ui.shape(this, Ui.light(Ui.light(Ui.PRI)), 24, 0));
         card.addView(bold(apks.size() + " APKs · " + size(total), 20, Ui.INK));
         card.addView(text(tab == 1 ? rows.size() + " apps need backup" : shown.size() + " shown" + (filter == 0 ? "" : " · " + SHOW[filter]), 13, Ui.SUB));
-        if (!old.isEmpty() && !busy) card.addView(Ui.button(this, R.drawable.ic_trash,
+        if (tab == 0 && !old.isEmpty() && !busy) card.addView(Ui.button(this, R.drawable.ic_trash,
             "Delete all old APKs (" + old.size() + (old.size() == 1 ? " file, " : " files, ") + size(waste) + ")", 3, v -> deleteOld(old)), lp(-1, -2, 0, 0, 10, 0, 0));
         summary.addView(card, lp(-1, -2, 0, 12, 6, 12, 2));
         if (rows.isEmpty() && !busy) {
@@ -624,13 +645,14 @@ public class MainActivity extends Activity {
     }
 
     /* Version name first, version code second. Placeholder codes set by mods are ignored on equal names. */
-    static final Pattern DOTTED = Pattern.compile("\\d+(\\.\\d+)+"), PLAIN = Pattern.compile("\\d+");
+    static final Pattern DOTTED = Pattern.compile("\\d+(\\.\\d+)+"), PLAIN = Pattern.compile("\\d+"),
+        HASH = Pattern.compile("(?<![0-9A-Za-z])[vV]?(?=[0-9a-f]*[a-f])(?=[0-9a-f]*[0-9])[0-9a-f]{6,40}(?![0-9A-Za-z])");
     static final Map<String, String[]> NUMS = new ConcurrentHashMap<>();
 
     static String[] nums(String v) {
         return NUMS.computeIfAbsent(String.valueOf(v), s -> {
             Matcher m = DOTTED.matcher(s);
-            if (!m.find() && !(m = PLAIN.matcher(s)).find()) return new String[0];
+            if (!m.find() && (HASH.matcher(s).find() || !(m = PLAIN.matcher(s)).find())) return new String[0];
             String[] p = m.group().split("\\.");
             for (int i = 0; i < p.length; i++) p[i] = p[i].replaceFirst("^0+(?=\\d)", "");
             return p;
